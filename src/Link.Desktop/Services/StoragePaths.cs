@@ -29,10 +29,6 @@ public sealed class StoragePaths
     public string Images { get; }
     public string SettingsFile => Path.Combine(Root, "settings.json");
     public string ProjectsFile => Path.Combine(Root, "projects.json");
-    public string LastRequestFile => Path.Combine(Root, "last-request.json");
-
-    /// <summary>The embedded ChatGPT page's browser profile, with its session cookies.</summary>
-    public string ChatPageProfile => Path.Combine(Root, "WebView2");
 
     /// <summary>The agents' subscription windows as their CLIs last reported them.</summary>
     public string AgentLimitsFile => Path.Combine(Root, "agent-limits.json");

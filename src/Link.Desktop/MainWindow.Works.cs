@@ -20,9 +20,6 @@ public partial class MainWindow
     /// <summary>Whether any agent works now: a task's run or Link's own step for it, or Link's own answer.</summary>
     private bool AnyRunning => _works.Any(work => work.Busy) || _own?.Live is not null;
 
-    /// <summary>The task the Studio tab's dot is of: the open one, else the first at work or waiting for its folder.</summary>
-    private TaskWork? TabWork => _open ?? _works.FirstOrDefault(work => work.Busy || work.Waiting is not null);
-
     /// <summary>The task Link holds for a record, by its id; null when it holds none.</summary>
     private TaskWork? WorkOf(Guid id) => _works.FirstOrDefault(work => work.Record.Id == id);
 
@@ -62,8 +59,7 @@ public partial class MainWindow
         work.Waiting = new WaitingRun(start, why, work.Waiting?.Since ?? DateTimeOffset.Now);
         SaveTask(work);
         ShowTask(work);
-        UpdateStudioTab();
-        UpdateRouteButton();
+        UpdateProjectTabs();
         AgentStatus(work, $"the task waits: {why}");
     }
 
@@ -75,8 +71,7 @@ public partial class MainWindow
         work.Record.Add(AgentEntryKind.You, "Called off the run that waited");
         SaveTask(work);
         ShowTask(work);
-        UpdateStudioTab();
-        UpdateRouteButton();
+        UpdateProjectTabs();
     }
 
     /// <summary>A run has ended: the runs that waited for a folder it freed start, the one waiting longest first.</summary>
@@ -135,7 +130,7 @@ public partial class MainWindow
         if (Shows(work)) _agentPanel!.HideDecision();
     }
 
-    /// <summary>The task's card of a usage limit, kept with it; a way on taken leaves it. Null text takes it away.</summary>
+    /// <summary>The task's card of a usage limit or a long run, kept with it; a way on taken leaves it. Null text takes it away.</summary>
     private void SetLimitCard(TaskWork work, string? text, IReadOnlyList<PanelAction> actions, PanelToggle? toggle = null)
     {
         work.Limit = text is null
@@ -304,6 +299,13 @@ public partial class MainWindow
         public List<string> Images { get; } = [];
         public (long? Tokens, long? Window) Context { get; set; }
         public bool LimitOffered { get; set; }
+
+        // Its tool calls so far; the agent's usual run in the project by them (null: Link does not ask), the count at
+        // which Link asks whether it goes on, and the card that asks it.
+        public int ToolCalls { get; set; }
+        public int? Usual { get; set; }
+        public int AskAt { get; set; }
+        public LimitCard? LongCard { get; set; }
 
         // The session as the CLI named it on the way: kept with the task should Link close before the run ends.
         public string? SessionId { get; set; }

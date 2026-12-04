@@ -33,7 +33,7 @@ public partial class ProjectPanel : UserControl
     /// <summary>The map of the workspace is to be written or brought up to date.</summary>
     public event Action? MapRequested;
 
-    /// <summary>A file to show in Link's viewer: a skill's SKILL.md, the map.</summary>
+    /// <summary>A file or folder to show in Link's viewer: the workspace, a skill's SKILL.md, the map.</summary>
     public event Action<string>? FileRequested;
 
     /// <summary>The project's memory, to be shown in Link's viewer.</summary>
@@ -54,8 +54,9 @@ public partial class ProjectPanel : UserControl
         WorkspaceText.Text = _workspace is null ? "Not chosen yet"
             : Path.GetFileName(Path.TrimEndingDirectorySeparator(_workspace)) is { Length: > 0 } name ? name
             : _workspace;
-        WorkspaceText.Foreground = (Brush)FindResource(_workspace is null ? "MutedBrush" : "TextBrush");
-        WorkspaceText.ToolTip = _workspace;
+        WorkspaceText.Foreground = (Brush)FindResource(_workspace is null ? "MutedBrush" : "LinkTextBrush");
+        WorkspaceOpenButton.IsEnabled = _workspace is not null;
+        WorkspaceOpenButton.ToolTip = _workspace is null ? null : $"Open its files in Link\n{_workspace}";
         ClearWorkspaceButton.Visibility = _workspace is null ? Visibility.Collapsed : Visibility.Visible;
         WorkspaceTools.Visibility = _workspace is null ? Visibility.Collapsed : Visibility.Visible;
         var map = _workspace is null ? null : new FileInfo(ProjectMap.PathIn(_workspace));
@@ -118,6 +119,11 @@ public partial class ProjectPanel : UserControl
     }
 
     private void ClearWorkspace_OnClick(object sender, RoutedEventArgs e) => WorkspaceChosen?.Invoke(null);
+
+    private void WorkspaceOpen_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_workspace is not null) FileRequested?.Invoke(_workspace);
+    }
 
     private void Map_OnClick(object sender, RoutedEventArgs e) => MapRequested?.Invoke();
 

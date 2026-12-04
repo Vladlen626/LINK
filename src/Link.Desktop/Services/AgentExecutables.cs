@@ -15,7 +15,12 @@ public static class AgentExecutables
     public static string? Find(AgentProviderKind provider, string? chosenPath)
     {
         if (chosenPath is not null) return File.Exists(chosenPath) ? chosenPath : null;
-        var name = provider == AgentProviderKind.ClaudeCode ? "claude" : "codex";
+        var name = provider switch
+        {
+            AgentProviderKind.ClaudeCode => "claude",
+            AgentProviderKind.Pi => "pi",
+            _ => "codex"
+        };
         var inPath = SearchPath(name + ".exe");
         if (inPath is not null) return inPath;
         var installed = InstallPlaces(provider).FirstOrDefault(File.Exists);
@@ -52,6 +57,12 @@ public static class AgentExecutables
 
             // npm's claude.cmd only starts this exe; through cmd.exe a rule such as Bash(a && b > c) cannot pass.
             yield return Path.Combine(roaming, "npm", "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
+        }
+        else if (provider == AgentProviderKind.Pi)
+        {
+            // Pi runs on Node: its installer and npm both leave a .cmd that starts it.
+            yield return Path.Combine(profile, ".pi", "agent", "bin", "pi.cmd");
+            yield return Path.Combine(roaming, "npm", "pi.cmd");
         }
         else
         {

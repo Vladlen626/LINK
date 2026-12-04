@@ -5,6 +5,36 @@
              AllowDrop="True" PreviewDragOver="Panel_OnPreviewDragOver" PreviewDrop="Panel_OnPreviewDrop"
              PreviewKeyDown="Panel_OnPreviewKeyDown">
     <UserControl.Resources>
+        <!-- A jellyfish's hover card: its colour and name, what it brings, its skills, whether the agent has opened it. -->
+        <DataTemplate x:Key="JellyfishTipTemplate" DataType="{x:Type local:Jellyfish}">
+            <StackPanel MaxWidth="300" Margin="2,4">
+                <StackPanel Orientation="Horizontal">
+                    <Control Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" Focusable="False" Foreground="{Binding Brush}"
+                             Template="{StaticResource LinkGlyphTemplate}" />
+                    <TextBlock VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Text="{Binding Name}" />
+                </StackPanel>
+                <TextBlock Margin="0,6,0,0" Style="{StaticResource SecondaryTextStyle}" Foreground="{StaticResource TextBrush}" Opacity="0.85"
+                           LineHeight="17" TextWrapping="Wrap" Text="{Binding Description}" Visibility="{Binding DescriptionVisibility}" />
+                <ItemsControl Margin="0,8,0,0" Focusable="False" ItemsSource="{Binding Skills}" Visibility="{Binding SkillsVisibility}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,4,4" Padding="6,1,6,2" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="4"
+                                    Background="{StaticResource SubtleGlassBrush}">
+                                <TextBlock FontSize="11" Text="{Binding}" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Border Margin="0,6,0,0" Padding="0,6,0,0" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,1,0,0"
+                        Visibility="{Binding StateVisibility}">
+                    <TextBlock FontSize="11" Foreground="{StaticResource MutedBrush}" Text="{Binding State}" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
         <!-- A card that wants an answer or a decision: the agent's question, a limit, a choice. -->
         <Style x:Key="NoticeCardStyle" TargetType="Border">
             <Setter Property="Margin" Value="0,14,0,0" />
@@ -130,8 +160,10 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type local:Jellyfish}">
-                                <Button Padding="2" Style="{StaticResource GhostButtonStyle}" Click="Jellyfish_OnClick" ToolTip="{Binding Hint}"
-                                        AutomationProperties.Name="{Binding Name}">
+                                <Button Padding="2" Style="{StaticResource GhostButtonStyle}" Click="Jellyfish_OnClick" AutomationProperties.Name="{Binding Name}">
+                                    <Button.ToolTip>
+                                        <ToolTip Content="{Binding}" ContentTemplate="{StaticResource JellyfishTipTemplate}" />
+                                    </Button.ToolTip>
                                     <Control Width="16" Height="16" Focusable="False" Foreground="{Binding Brush}" Opacity="{Binding Opacity}"
                                              Template="{StaticResource LinkGlyphTemplate}" />
                                 </Button>
@@ -185,7 +217,7 @@
                     <TextBlock Grid.Column="1" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="{Binding Current}"
                                TextTrimming="CharacterEllipsis" />
                 </Grid>
-                <RichTextBox Margin="0,8,0,0" Style="{StaticResource ReadRichTextStyle}" local:MarkdownText.Source="{Binding Said, Mode=OneWay}"
+                <RichTextBox Margin="0,8,0,0" Style="{StaticResource ReadRichTextStyle}" local:MarkdownText.Folder="{Binding Folder, Mode=OneTime}" local:MarkdownText.Source="{Binding Said, Mode=OneWay}"
                              Visibility="{Binding SaidVisibility}" />
                 <!-- A page the agent opened on this machine (its link-page block), such as the model's review window to mark changes on. -->
                 <ItemsControl Margin="0,12,0,2" ItemsSource="{Binding Pages}" Visibility="{Binding PagesVisibility}">
@@ -305,7 +337,7 @@
                 <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="8,0,4,8">
                         <TextBlock x:Name="TasksEmptyText" Margin="10,12,6,0" FontSize="12" Style="{StaticResource RowTextStyle}" Foreground="{StaticResource MutedBrush}"
-                                   Text="No tasks yet. Write one in Link and press Ctrl+Enter, or choose To ▾ Agent task: a card shows what goes to the agent, and nothing runs before Run." />
+                                   Text="No tasks yet. New task (Ctrl+N) opens a card: it shows what goes to the agent, and nothing runs before Run." />
                         <TextBlock x:Name="NoMatchText" Margin="10,12,6,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Visibility="Collapsed"
                                    Text="No task has these words." />
                         <!-- Groups, each under its line: what needs you, what is at work, the rest. -->
@@ -554,7 +586,7 @@
                     <Button x:Name="StopButton" Grid.Column="3" Style="{StaticResource ChipButtonStyle}" Height="28" Margin="8,0,0,0"
                             Click="Stop_OnClick" Content="■ Stop" ToolTip="Stop the agent now; what it changed so far stays, and the task stays open" />
                     <Button x:Name="MoreButton" Grid.Column="4" Style="{StaticResource HeaderIconButtonStyle}" Margin="4,0,-4,0"
-                            VerticalAlignment="Center" Click="More_OnClick" ToolTip="More: discuss in chat, undo, compact, export…">
+                            VerticalAlignment="Center" Click="More_OnClick" ToolTip="More: undo, compact, export…">
                         <TextBlock Margin="0,-4,0,0" FontSize="15" FontWeight="Bold" Foreground="{StaticResource TextBrush}" Text="⋯" />
                     </Button>
                 </Grid>

@@ -37,8 +37,11 @@ public partial class FirstRunWindow : Window
     private (TextBlock Status, Button Install) RowOf(AgentProviderKind kind) =>
         kind == AgentProviderKind.Codex ? (CodexStatusText, InstallCodexButton) : (ClaudeStatusText, InstallClaudeButton);
 
-    /// <summary>Each CLI is run for its version and sign-in, off the UI thread, both at once.</summary>
-    private Task CheckAgentsAsync() => Task.WhenAll(_agents.Select(CheckAsync));
+    /// <summary>
+    /// Claude Code and Codex are run for their version and sign-in, off the UI thread, both at once. Pi, a choice for
+    /// later, is installed from Settings.
+    /// </summary>
+    private Task CheckAgentsAsync() => Task.WhenAll(_agents.Where(agent => agent.Kind != AgentProviderKind.Pi).Select(CheckAsync));
 
     private async Task CheckAsync(IAgentProvider agent)
     {

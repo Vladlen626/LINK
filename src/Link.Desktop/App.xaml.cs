@@ -28,8 +28,6 @@ public partial class App : System.Windows.Application
     private AgentCoordinator? _agents;
     private RemoteControl? _remote;
     private TextToSpeechService? _textToSpeech;
-    private EmbeddedChatIntegration? _chat;
-    private ChatPageWindow? _chatPage;
     private MainWindow? _mainWindow;
     private bool _started;
     private bool _disposed;
@@ -74,10 +72,6 @@ public partial class App : System.Windows.Application
         var history = new ScreenshotHistoryService(paths, _settings);
         var capture = new ScreenCaptureService(history, Log);
         _currentApplication = new CurrentApplicationService();
-        var clipboard = new ClipboardContextService(history);
-        var chat = new EmbeddedChatIntegration();
-        _chat = chat;
-        var attempts = new AttemptCoordinator(chat, _projects, new RequestService(paths, _settings.Current), history, Log);
         _audio = new AudioRecorderService(paths);
         var speechModels = new SpeechModelManager(paths, Log);
         _speechModels = speechModels;
@@ -98,7 +92,7 @@ public partial class App : System.Windows.Application
             _textToSpeech,
             TimeProvider.System,
             Log);
-        var cues = new SoundCues(speaker, _settings.Current, () => voice.Phase == VoicePhase.Speaking);
+        var cues = new SoundCues(speaker, _settings.Current, () => voice.IsSpeaking);
         // Link's own tool packs reach the packs folder where it lacks them, off the startup path.
         _ = Task.Run(() => ToolPacks.Seed(ToolPacks.BuiltInFolder, ToolPacks.Folder));
         // The agents' CLIs start only for a task or a check in Settings, never with Link.
@@ -106,7 +100,8 @@ public partial class App : System.Windows.Application
         _agents = new AgentCoordinator(
             [
                 new ClaudeCodeProvider(() => settings.Current.Agent, Log),
-                new CodexProvider(() => settings.Current.Agent, Log)
+                new CodexProvider(() => settings.Current.Agent, Log),
+                new PiProvider(() => settings.Current.Agent, Log)
             ],
             new AgentChanges(),
             Log);
@@ -114,12 +109,9 @@ public partial class App : System.Windows.Application
         _mainWindow = new MainWindow(
             _settings,
             _projects,
-            attempts,
-            chat,
             capture,
             _currentApplication,
             history,
-            clipboard,
             voice,
             _agents,
             new AgentLimits(paths.AgentLimitsFile),
@@ -139,8 +131,6 @@ public partial class App : System.Windows.Application
             new ApiKeyStore(paths.TelegramTokenFile, "Link Telegram bot"), action => Dispatcher.BeginInvoke(action), UserIdle.Time, Log,
             paths.Images, paths.TelegramCardsFile);
         _remote.Apply();
-        // The ChatGPT page loads once Link's window is up, so Link starts as fast as without it.
-        Dispatcher.InvokeAsync(() => StartChatPage(chat, paths), DispatcherPriority.ApplicationIdle);
         // A plan's usage (GLM's) is in no CLI session: its bars open with what the plan tells now. Never for Anthropic's
         // address: the agents' CLIs do not start with Link.
         if (ClaudeEndpoint.Of(_settings.Current.Agent.ClaudeAccount) is { Plan: true, Key: not null })
@@ -254,7 +244,7 @@ public partial class App : System.Windows.Application
                 _mainWindow.ToggleVisible();
                 break;
             case HotkeyAction.Send:
-                await _mainWindow.SendFromHotkeyAsync();
+                _mainWindow.SendFromHotkey();
                 break;
             case HotkeyAction.CaptureDesktop:
                 await _mainWindow.CaptureDesktopAsync();
@@ -265,22 +255,6 @@ public partial class App : System.Windows.Application
             case HotkeyAction.CaptureRegion:
                 await _mainWindow.CaptureRegionAsync();
                 break;
-        }
-    }
-
-    /// <summary>Starts the embedded ChatGPT page off screen; if it cannot start, Link runs on without its chat.</summary>
-    private async void StartChatPage(EmbeddedChatIntegration chat, StoragePaths paths)
-    {
-        try
-        {
-            _chatPage = new ChatPageWindow(paths.ChatPageProfile, chat.ComposePageScript());
-            chat.Attach(_chatPage);
-            await _chatPage.StartAsync();
-        }
-        catch (Exception exception)
-        {
-            LogError(exception);
-            _mainWindow?.ShowNonBlockingWarning($"The ChatGPT page could not start: {exception.Message}");
         }
     }
 
@@ -412,9 +386,7 @@ public partial class App : System.Windows.Application
         _audio?.Dispose();
         _streamingSpeech?.Dispose();
         _textToSpeech?.Dispose();
-        _chat?.Dispose();
         _remote?.Dispose();
-        _chatPage?.Shutdown();
         _tray?.Dispose();
         _showWait?.Unregister(null);
         _showRequests?.Dispose();

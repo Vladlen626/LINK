@@ -36,10 +36,9 @@ function Wait-Id([string]$id, [int]$seconds = 8) {
 for ($i = 0; $i -lt 120 -and [Idle]::Seconds() -lt 15; $i++) { Start-Sleep -Seconds 1 }
 "idle: $([Idle]::Seconds()) s"
 
-# Link's window on its Studio tab: a Link hidden in the tray is not in the UIA tree, and a second Link.exe brings
-# it forward.
-if (-not (Find-Id 'StudioTabButton')) { Start-Process (Get-Process Link | Select-Object -First 1).Path }
-Invoke-Element (Wait-Id 'StudioTabButton'); Start-Sleep -Milliseconds 800
+# Link's window: a Link hidden in the tray is not in the UIA tree, and a second Link.exe brings it forward.
+if (-not (Find-Id 'SidebarButton')) { Start-Process (Get-Process Link | Select-Object -First 1).Path }
+$null = Wait-Id 'SidebarButton'; Start-Sleep -Milliseconds 800
 $name = (Wait-Id 'ProjectText').Current.Name
 "project: $name"
 if ($name -ne $Project) { throw "Link shows the project '$name', not '$Project': switch it first" }
@@ -70,5 +69,4 @@ $run = Wait-Id 'RunButton'
 if ($NoRun) { 'stopped before Run'; return }
 Invoke-Element $run
 Start-Sleep -Seconds 6
-"studio tab: $(((Find-Id 'StudioTabButton').Current.HelpText) -replace "`r?`n", ' | ')"
 "status: $((Find-Id 'StatusText').Current.Name)"

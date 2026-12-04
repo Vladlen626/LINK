@@ -66,7 +66,7 @@ public partial class MainWindow
         else if (TakesWords(work)) panel.ShowReply(true);
         else panel.ShowReply(false, "This task has no session to go on with: hand it to an agent, or start it anew from its card.");
         ShowSetup(panel, work);
-        UpdateStudioTab();
+        UpdateProjectTabs();
         RefreshStudio();
     }
 
@@ -122,7 +122,10 @@ public partial class MainWindow
         var who = run is not null ? $"{AgentName(run.Provider)} · {SetupWords(run.Provider, run.Model, run.Effort, run.EffortReason, run.RanModel)}"
             : colon > 0 ? line[..colon] : line;
         var outcome = run?.Outcome ?? (colon > 0 ? line[(colon + 2)..] : string.Empty);
-        var turn = new ThreadTurn(who, outcome, OutcomeBrush(outcome), run is null ? [] : JellyfishOf(files, run.RoleIds, run.Opened));
+        var turn = new ThreadTurn(who, outcome, OutcomeBrush(outcome), run is null ? [] : JellyfishOf(files, run.RoleIds, run.Opened))
+        {
+            Folder = record.Workspace
+        };
         if (run is null) return turn;
         // A run an earlier Link kept has its rows untidied.
         turn.AddSteps(run.Steps.Select(step => StepRow(StepGroups.Tidy(step, record.Workspace))));
@@ -233,7 +236,7 @@ public partial class MainWindow
         if (_agentPanel is null) return;
         foreach (var work in _works.Where(work => work.Run is not null).ToArray()) FlushRun(work.Run!, work);
         if (_own?.Live is { } own) FlushRun(own, null);
-        UpdateStudioTab();
+        UpdateProjectTabs();
     }
 
     /// <summary>What a run's CLI told since the last batch: into its turn and its task's record, and the Studio where it shows the run.</summary>
@@ -313,6 +316,8 @@ public partial class MainWindow
         }
 
         if (work is not null && !live.LimitOffered && _limits.IsNear(live.Task.Provider)) OfferLimitAhead(work, live);
+        live.ToolCalls += events.Count(agentEvent => agentEvent.Kind == AgentEventKind.Tool);
+        if (work is not null && live.Usual is { } usual && live.ToolCalls > live.AskAt) OfferLongRun(work, live, usual);
 
         // Changed files are listed as they come; the full list, from version control or the copy, replaces them at the end.
         if (events.Any(agentEvent => agentEvent.Kind == AgentEventKind.Artifact))

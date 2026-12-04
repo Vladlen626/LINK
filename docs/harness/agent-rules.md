@@ -30,8 +30,9 @@ dialog: a question or a request for permission ends it, and the user's answer co
   then ask the user with a link-ask block; an agent once polled an editor in Play for 30 minutes.
 - A check that failed before your change too (a frame budget the whole scene misses): measure it with and without
   your work once, report the difference, and write the known failure into the project's map so no later step chases it.
-- Every request of a run re-sends the whole session, so what enters it stays there: open an image at the size its
-  question needs (a sheet, not its frames one by one).
+- Every request of a run re-sends the whole session, so what enters it stays there: search first and read the part of
+  a big file the step needs; cut a long output to what answers the question (the errors, the tail) in the command
+  itself; open an image at the size its question needs (a sheet, not its frames one by one).
 - An asset the user made by hand (an animation, a model, a texture, a level) is not overwritten under its name: make
   yours beside it and switch to it, so theirs stays to go back to.
 

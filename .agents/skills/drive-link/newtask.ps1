@@ -1,7 +1,7 @@
 # Drives the user's own Link through UI Automation, at the user's request: Studio on the project, New
 # task, the goal from a UTF-8 file, the agent picked on the card (or its default), and Run.
 # ASCII only: Windows PowerShell 5.1 runs it; the Russian goal comes from a UTF-8 file.
-param([Parameter(Mandatory = $true)] [string]$Project, [Parameter(Mandatory = $true)] [string]$Goal, [string]$Agent = '', [switch]$NoRun)
+param([Parameter(Mandatory = $true)] [string]$Project, [Parameter(Mandatory = $true)] [string]$Goal, [string]$Agent = '', [string]$Model = '', [string]$Effort = '', [switch]$NoRun)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type @"
@@ -49,10 +49,9 @@ function Select-Item($combo, [string]$like) {
 for ($i = 0; $i -lt 120 -and [Idle]::Seconds() -lt 15; $i++) { Start-Sleep -Seconds 1 }
 "idle: $([Idle]::Seconds()) s"
 
-# Link's window on its Studio tab: a Link hidden in the tray is not in the UIA tree, and a second Link.exe brings
-# it forward.
-if (-not (Find-Id 'StudioTabButton')) { Start-Process (Get-Process Link | Select-Object -First 1).Path }
-Invoke-Element (Wait-Id 'StudioTabButton'); Start-Sleep -Milliseconds 800
+# Link's window: a Link hidden in the tray is not in the UIA tree, and a second Link.exe brings it forward.
+if (-not (Find-Id 'SidebarButton')) { Start-Process (Get-Process Link | Select-Object -First 1).Path }
+$null = Wait-Id 'SidebarButton'; Start-Sleep -Milliseconds 800
 
 # New task opens the card (Link refuses while an agent works), for the window's project: the lit project tab
 # names it, and another project's tab switches to that one.
@@ -75,6 +74,9 @@ if (-not (Find-Id 'NewTaskButton')) {
 Invoke-Element (Wait-Id 'NewTaskButton'); Start-Sleep -Milliseconds 1500
 $provider = Wait-Id 'ProviderCombo'
 if ($Agent -and (Selected $provider) -notlike "$Agent*") { Select-Item $provider "$Agent*" }
+# Model and effort after the agent: picking an agent refills both lists.
+if ($Model -and (Selected (Wait-Id 'ModelCombo')) -notlike "$Model*") { Select-Item (Wait-Id 'ModelCombo') "$Model*" }
+if ($Effort -and (Selected (Wait-Id 'EffortCombo')) -notlike "$Effort*") { Select-Item (Wait-Id 'EffortCombo') "$Effort*" }
 
 $box = (Wait-Id 'GoalBox').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
 $box.SetValue([System.IO.File]::ReadAllText($Goal, [System.Text.Encoding]::UTF8).Trim())
@@ -85,5 +87,4 @@ $plan = (Wait-Id 'PlanFirstBox').GetCurrentPattern([System.Windows.Automation.To
 if ($NoRun) { 'stopped before Run'; return }
 Invoke-Element (Wait-Id 'RunButton')
 Start-Sleep -Seconds 6
-"studio tab: $(((Find-Id 'StudioTabButton').Current.HelpText) -replace "`r?`n", ' | ')"
 "status: $((Find-Id 'StatusText').Current.Name)"

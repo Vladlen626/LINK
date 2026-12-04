@@ -226,7 +226,8 @@ public partial class FileViewer : UserControl
         {
             case ViewKind.Markdown:
                 var markdown = await File.ReadAllTextAsync(file, cancellation);
-                return MarkdownView(markdown, box => box.SelectionChanged += (_, _) => AimAt(box.Selection.Text, markdown, null));
+                // Its links name files beside it: they open here too.
+                return MarkdownView(markdown, box => box.SelectionChanged += (_, _) => AimAt(box.Selection.Text, markdown, null), Path.GetDirectoryName(file));
             case ViewKind.Picture:
                 var now = await Task.Run(() => Picture(File.ReadAllBytes(file)), cancellation);
                 var before = await AgentChanges.CommittedAsync(file, cancellation) is { } bytes ? await Task.Run(() => Picture(bytes), cancellation) : null;
@@ -450,9 +451,10 @@ public partial class FileViewer : UserControl
         return panel;
     }
 
-    private ScrollViewer MarkdownView(string markdown, Action<RichTextBox>? wire = null)
+    private ScrollViewer MarkdownView(string markdown, Action<RichTextBox>? wire = null, string? folder = null)
     {
         var box = new RichTextBox { Style = (Style)FindResource("ReadRichTextStyle"), FontSize = 14 };
+        MarkdownText.SetFolder(box, folder);
         MarkdownText.SetSource(box, markdown);
         wire?.Invoke(box);
         return Scrolled(new Border { MaxWidth = 860, Margin = new Thickness(28, 20, 28, 28), Child = box });

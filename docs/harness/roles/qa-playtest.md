@@ -2,7 +2,7 @@
 ---
 name: QA / Playtest
 description: Independent verification against acceptance criteria and playtest bug reports with evidence; does not fix what it tests.
-keywords: playtest, play test, test plan, test case, smoke test, regression, reproduc, repro steps, bug report, crash, softlock, soft lock, edge case, qa, плейтест, тестирован, тест-кейс, регресс, воспроизвед, баг, краш, вылет, зависани, застрева, провалива
+keywords: playtest, play test, test plan, test case, smoke test, repro steps, bug report, qa, плейтест, тестирован, тест-кейс, баг-репорт
 effort: medium
 color: #F87171
 ---

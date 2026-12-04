@@ -362,10 +362,6 @@ internal static class TextToSpeechTests
             }
         }
 
-        public void Prepare(SpeechOptions options)
-        {
-        }
-
         public async Task SynthesizeAsync(string text, SpeechOptions options, Action<PcmAudio> audio, CancellationToken cancellationToken)
         {
             lock (_requests) _requests.Add(text);

@@ -27,11 +27,6 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
     /// <summary>What the settings file Claude Code runs under says: another provider's address, its key and its models.</summary>
     private ClaudeEndpoint Endpoint => ClaudeEndpoint.Of(Settings.ClaudeAccount);
 
-    // Claude Code's --effort levels; max is the highest. Ultracode is no effort but a setting that runs whole subagent
-    // workflows; Link's runs have only its two helpers (Helpers).
-    public override IReadOnlyList<AgentChoice> Efforts =>
-        [new("low", "Low"), new("medium", "Medium"), new("high", "High"), new("xhigh", "Extra high"), new("max", "Max — the highest")];
-
     // Families first: Claude Code takes its newest model of the family, so a new release needs no new Link; the run
     // shows the model it got, and the task tells when that changes (see Families). Full names pin a version; Haiku 5.5
     // only so, while Claude Code 2.1.286 still takes Haiku 4.5 for haiku.
@@ -80,8 +75,39 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
     /// The model the CLI is given: on another provider's address a full Claude name (claude-opus-5-5) becomes its family's
     /// alias (opus), which the address maps to its own model; everything else stays as it is.
     /// </summary>
-    public override string? Takes(string? model) =>
-        Endpoint.Custom && FamilyOf(model ?? string.Empty) is { } family && Endpoint.Families.ContainsKey(family) ? family : model;
+    public override string? Takes(string? model) => Takes(Endpoint, model);
+
+    /// <summary>
+    /// <see cref="Takes(string?)"/> for <paramref name="endpoint"/>: a family, or a full Claude name, becomes the first family
+    /// mapped to the same model (sonnet is opus where both map to glm-5.4), the value the model list has; a Claude model the
+    /// address does not map is none, so the CLI takes its own default rather than a model the address lacks.
+    /// </summary>
+    internal static string? Takes(ClaudeEndpoint endpoint, string? model)
+    {
+        if (!endpoint.Custom || endpoint.Families.Count == 0 || model is null) return model;
+        var family = Families.Contains(model, StringComparer.OrdinalIgnoreCase) ? model.ToLowerInvariant() : FamilyOf(model);
+        if (family is null) return model;
+        if (!endpoint.Families.TryGetValue(family, out var mapped)) return null;
+        return Families.First(each => endpoint.Families.TryGetValue(each, out var other) && string.Equals(other, mapped, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Claude Code's --effort levels; max is the highest. Ultracode is no effort but a setting that runs whole subagent
+    // workflows; Link's runs have only its two helpers (Helpers).
+    // GLM's plan maps Claude Code's efforts to three of its own: medium is its high, xhigh its max, and no effort its max,
+    // the most credits. So it offers three, medium standing for High, and runs at most at High unless Max is chosen.
+    private static readonly AgentChoice[] AnthropicEfforts =
+        [new("low", "Low"), new("medium", "Medium"), new("high", "High"), new("xhigh", "Extra high"), new("max", "Max — the highest")];
+
+    private static readonly AgentChoice[] PlanEfforts =
+        [new("low", "Low — light thinking"), new("medium", "High"), new("max", "Max — GLM's default, the most credits")];
+
+    public override IReadOnlyList<AgentChoice> Efforts => Endpoint.Plan ? PlanEfforts : AnthropicEfforts;
+
+    public override string? TakesEffort(string? effort) => TakesEffort(Endpoint, effort);
+
+    /// <summary>On GLM's plan high and xhigh are its High (sent as medium); elsewhere every effort stays.</summary>
+    internal static string? TakesEffort(ClaudeEndpoint endpoint, string? effort) =>
+        endpoint.Plan && effort is "high" or "xhigh" ? "medium" : effort;
 
     /// <summary>The family a model's name belongs to: "claude-opus-5-5" is opus; null for anything else.</summary>
     internal static string? FamilyOf(string model) =>
@@ -98,16 +124,18 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
             // Auto on another provider's address has no classifier to check a risky action: the run skips Claude Code's
             // own asking there, and Link's guard still checks every tool call.
             "--permission-mode", task.NoStop ? "bypassPermissions" : task.AutoApprove ? Endpoint.Custom ? "bypassPermissions" : "auto" : "acceptEdits",
-            // The user's own setup (~/.claude's CLAUDE.md, rules, skills, hooks and settings) is their personal harness, not
-            // the task's: another language, another project's skills, hooks that wait for a dialog a run lacks. Another
-            // account of Link's has none of it, so every run gets the same harness. The workspace's own still loads.
+            // The user's own settings, skills and hooks (~/.claude) are their personal harness, not the task's: another
+            // project's skills, hooks that wait for a dialog a run lacks. The workspace's own still loads, and so does
+            // every CLAUDE.md in the folders above it: for a workspace under the user's home, ~/.claude/CLAUDE.md too.
             "--setting-sources", "project,local"
         };
         // The rules a script holds: Claude Code asks Link's guard before each tool, and the guard refuses what breaks one.
         if (GuardSettings() is { } guard) arguments.AddRange(["--settings", guard]);
         if (task.MaxTurns is { } turns) arguments.AddRange(["--max-turns", turns.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
-        if (task.Model is { } model) arguments.AddRange(["--model", Takes(model)!]);
-        if (task.Effort is { } effort) arguments.AddRange(["--effort", effort]);
+        var endpoint = Endpoint;
+        if (Takes(endpoint, task.Model) is { } model) arguments.AddRange(["--model", model]);
+        // GLM runs at max when no effort is named: a run there always names one, High unless chosen.
+        if ((TakesEffort(endpoint, task.Effort) ?? (endpoint.Plan ? "medium" : null)) is { } effort) arguments.AddRange(["--effort", effort]);
         // No AskUserQuestion: a run has no dialog to answer it, so a question ends the answer as a link-ask block, which the
         // Task tab shows as a choice. Subagents are the agent's own choice.
         arguments.AddRange(["--disallowedTools", "AskUserQuestion"]);

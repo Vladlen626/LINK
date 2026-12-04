@@ -92,7 +92,7 @@ public partial class MainWindow
         task = task with { ContextBudget = _settings.Current.Agent.ContextBudget, EffortReason = null };
         var provider = _agents.Provider(task.Provider);
         var turn = new ThreadTurn($"{provider.Name} · {SetupWords(task.Provider, task.Model, task.Effort, unknown: ".")}", "Starting…",
-            (Brush)FindResource("AccentBrush"), []) { StepsOpen = true };
+            (Brush)FindResource("AccentBrush"), []) { StepsOpen = true, Folder = task.Workspace };
         var live = new LiveRun(task, turn, _limits.For(task.Provider));
         turn.Kit = JellyfishOf(live.KitFiles, task.RoleIds, live.Opened);
         var own = _own = new OwnRun(task, turn, project) { Live = live };
@@ -103,7 +103,7 @@ public partial class MainWindow
         _cues.Play(SoundCue.Sent);
         SayAgent($"{ShortName(task.Provider)} начал работу.", $"{ShortName(task.Provider)} started.");
         AgentStatus($"{provider.Name} writes {OwnWhat(task)} · Stop is in the Studio");
-        UpdateStudioTab();
+        UpdateProjectTabs();
         RefreshTaskList();
         var progress = new Progress<AgentEvent>(agentEvent =>
         {
@@ -141,7 +141,7 @@ public partial class MainWindow
             ShowOwnFailure(own, failure);
         }
 
-        UpdateStudioTab();
+        UpdateProjectTabs();
         RefreshTaskList();
         RefreshStudio();
         StartWaitingRuns();
@@ -220,7 +220,7 @@ public partial class MainWindow
         own.Turn.Said = exception.Message;
         if (_ownShown) ShowOwnRun();
         _cues.Play(SoundCue.Error);
-        if (!_sending) SetError(exception.Message);
+        SetError(exception.Message);
     }
 
     /// <summary>

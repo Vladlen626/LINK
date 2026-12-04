@@ -2,7 +2,7 @@
 ---
 name: Technical Designer
 description: Game-system design and specs with numbered acceptance criteria; splits the work between roles, does not implement it.
-keywords: specification, design doc, gdd, acceptance, mechanic, gameplay system, game design, architecture, requirement, balanc, progression, data table, спецификац, дизайн-док, геймдизайн, механик, архитектур, требовани, критери, баланс, продума, проектир
+keywords: specification, design doc, gdd, acceptance, gameplay system, game design, balanc, progression, data table, спецификац, дизайн-док, геймдизайн, критерии приём, баланс
 effort: high
 color: #FBBF24
 ---

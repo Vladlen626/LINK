@@ -6,7 +6,7 @@
 - Read the part of a file you need (a grep, then a range), not the whole of a big file: what enters the session stays
   there for every later request.
 - Temporary files of checks (frames, logs, dumps, browser profiles) go to the system's temp folder, not the project.
-- Never edit Link's data (`%LOCALAPPDATA%\Link`), the agents' own settings (`~/.claude`, `~/.codex`) or the shared
+- Never edit Link's data (`%LOCALAPPDATA%\Link`), the agents' own settings (`~/.claude`, `~/.codex`, `~/.pi`) or the shared
   packs (`~/LinkPacks`) from a task: say at the end what should change there.
 - A script longer than a screen is written once to a file and changed by edits, never sent again whole.
 - An image is opened once; again only when it changed (an image given with the task is not opened again).

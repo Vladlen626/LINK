@@ -24,7 +24,6 @@ internal static class Program
         Directory.CreateDirectory(Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR")!);
         SpeechTextTests.Run();
         PromptDraftTests.Run();
-        PromptRequestTests.Run();
         SoundCueTests.Run();
         HarnessLintTests.Run();
         ViewerTests.Run();
@@ -32,7 +31,6 @@ internal static class Program
                  {
                      ("voice session", VoiceSessionTests.RunAsync),
                      ("text to speech", TextToSpeechTests.RunAsync),
-                     ("embedded chat", EmbeddedChatTests.RunAsync),
                      ("agent", AgentTests.RunAsync),
                      ("remote", RemoteTests.RunAsync),
                      ("capture", CaptureTests.RunAsync)
@@ -48,7 +46,6 @@ internal static class Program
             await run;
         }
 
-        CompanionTests.Run();
         Console.WriteLine(_failures == 0
             ? $"All {_checks} checks passed."
             : $"{_failures} of {_checks} checks failed.");

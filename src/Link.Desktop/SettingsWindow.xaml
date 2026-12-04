@@ -105,19 +105,16 @@
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="170" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="44" /><RowDefinition Height="36" /><RowDefinition Height="36" />
-                                        <RowDefinition Height="36" /><RowDefinition Height="36" />
+                                        <RowDefinition Height="36" />
                                     </Grid.RowDefinitions>
                                     <TextBlock VerticalAlignment="Center" Text="Screenshot history" />
                                     <TextBox x:Name="HistorySizeBox" Grid.Column="1" Width="72" HorizontalAlignment="Left" VerticalAlignment="Center"
                                              ToolTip="From 1 to 20" />
                                     <CheckBox x:Name="LaunchWithWindowsBox" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Center" Content="Launch with Windows" />
                                     <CheckBox x:Name="SoundCuesBox" Grid.Row="2" Grid.ColumnSpan="2" VerticalAlignment="Center"
-                                              Content="Short sounds: listening, heard, sent, answer ready, needs you, error"
+                                              Content="Short sounds: listening, sent, done, needs you, error"
                                               ToolTip="Quiet while Link speaks, except when it needs you" />
-                                    <CheckBox x:Name="DiagnosticsBox" Grid.Row="3" Grid.ColumnSpan="2" VerticalAlignment="Center"
-                                              Content="Diagnostics: keep the last request in last-request.json"
-                                              ToolTip="Its prompt, file paths and window title stay in Link's data folder until the next request" />
-                                    <CheckBox x:Name="OutlineCapturedWindowBox" Grid.Row="4" Grid.ColumnSpan="2" VerticalAlignment="Center"
+                                    <CheckBox x:Name="OutlineCapturedWindowBox" Grid.Row="3" Grid.ColumnSpan="2" VerticalAlignment="Center"
                                               Content="Outline a window for a moment when Link captures it"
                                               ToolTip="Shows which window went with the question; never over a window in fullscreen" />
                                 </Grid>
@@ -168,20 +165,17 @@
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="170" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
-                                        <RowDefinition Height="36" /><RowDefinition Height="32" /><RowDefinition Height="44" />
+                                        <RowDefinition Height="36" /><RowDefinition Height="44" />
                                         <RowDefinition Height="44" /><RowDefinition Height="Auto" /><RowDefinition Height="44" />
                                         <RowDefinition Height="44" /><RowDefinition Height="44" /><RowDefinition Height="44" />
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <CheckBox x:Name="VoiceRepliesBox" Grid.ColumnSpan="2" VerticalAlignment="Center"
-                                              Content="Read the answer aloud when I ask by voice" />
-                                    <CheckBox x:Name="ReadTypedAnswersBox" Grid.Row="1" Grid.ColumnSpan="2" Margin="26,0,0,0"
-                                              VerticalAlignment="Center" Content="…and when I type the question"
-                                              IsEnabled="{Binding ElementName=VoiceRepliesBox, Path=IsChecked}" />
-                                    <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Voice engine" />
-                                    <ComboBox x:Name="ProviderCombo" Grid.Row="2" Grid.Column="1" />
-                                    <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="Gemini API key" />
-                                    <Grid Grid.Row="3" Grid.Column="1" VerticalAlignment="Center">
+                                              Content="Say aloud when an agent starts or finishes" />
+                                    <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Voice engine" />
+                                    <ComboBox x:Name="ProviderCombo" Grid.Row="1" Grid.Column="1" />
+                                    <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Gemini API key" />
+                                    <Grid Grid.Row="2" Grid.Column="1" VerticalAlignment="Center">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
@@ -191,29 +185,29 @@
                                         <Button x:Name="GeminiKeyRemoveButton" Grid.Column="2" Margin="6,0,0,0" Style="{StaticResource ChipButtonStyle}"
                                                 Click="GeminiKeyRemove_OnClick" Content="Remove" />
                                     </Grid>
-                                    <TextBlock x:Name="GeminiKeyText" Grid.Row="4" Grid.ColumnSpan="2" Margin="0,0,0,6"
+                                    <TextBlock x:Name="GeminiKeyText" Grid.Row="3" Grid.ColumnSpan="2" Margin="0,0,0,6"
                                                Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                                    <TextBlock Grid.Row="5" VerticalAlignment="Center" Text="Gemini voice" />
-                                    <ComboBox x:Name="GeminiVoiceCombo" Grid.Row="5" Grid.Column="1" />
-                                    <TextBlock Grid.Row="6" VerticalAlignment="Center" Text="Local voice" />
-                                    <Grid Grid.Row="6" Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Grid.Row="4" VerticalAlignment="Center" Text="Gemini voice" />
+                                    <ComboBox x:Name="GeminiVoiceCombo" Grid.Row="4" Grid.Column="1" />
+                                    <TextBlock Grid.Row="5" VerticalAlignment="Center" Text="Local voice" />
+                                    <Grid Grid.Row="5" Grid.Column="1" VerticalAlignment="Center">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <ComboBox x:Name="LocalVoiceCombo" />
                                         <Button x:Name="LocalDownloadButton" Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource ChipButtonStyle}"
                                                 Click="LocalDownload_OnClick" />
                                     </Grid>
-                                    <TextBlock Grid.Row="7" VerticalAlignment="Center" Text="Speed" />
-                                    <Grid Grid.Row="7" Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Grid.Row="6" VerticalAlignment="Center" Text="Speed" />
+                                    <Grid Grid.Row="6" Grid.Column="1" VerticalAlignment="Center">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="44" /></Grid.ColumnDefinitions>
                                         <Slider x:Name="ReplySpeedSlider" Minimum="0.5" Maximum="2" SmallChange="0.1" LargeChange="0.2"
                                                 TickFrequency="0.1" IsSnapToTickEnabled="True" />
                                         <TextBlock Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
                                                    Text="{Binding ElementName=ReplySpeedSlider, Path=Value, StringFormat={}{0:0.0}×}" />
                                     </Grid>
-                                    <TextBlock Grid.Row="8" VerticalAlignment="Center" Text="Check" />
-                                    <Button x:Name="VoiceTestButton" Grid.Row="8" Grid.Column="1" HorizontalAlignment="Left"
+                                    <TextBlock Grid.Row="7" VerticalAlignment="Center" Text="Check" />
+                                    <Button x:Name="VoiceTestButton" Grid.Row="7" Grid.Column="1" HorizontalAlignment="Left"
                                             Style="{StaticResource ChipButtonStyle}" Click="VoiceTest_OnClick" Content="Test voice" />
-                                    <TextBlock x:Name="ReplyVoiceText" Grid.Row="9" Grid.ColumnSpan="2" Margin="0,0,0,6"
+                                    <TextBlock x:Name="ReplyVoiceText" Grid.Row="8" Grid.ColumnSpan="2" Margin="0,0,0,6"
                                                Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
                                 </Grid>
                             </Border>
@@ -222,10 +216,10 @@
                         <StackPanel x:Name="AgentsPage">
                             <TextBlock Style="{StaticResource PageTitleStyle}" Text="Agents" />
                             <TextBlock Style="{StaticResource PageNoteStyle}"
-                                       Text="Claude Code and Codex on your own subscription: Link does not install them.">
+                                       Text="Claude Code and Codex on your own subscription, Pi on any provider's models: Link installs only Pi.">
                                 <TextBlock.ToolTip>
                                     <TextBlock MaxWidth="420" TextWrapping="Wrap"
-                                               Text="Each signs in once: Claude Code with Sign in below, Codex with 'codex login'. They spend your Claude or ChatGPT subscription. The task card offers each agent's own models and efforts and starts from Default. Plan first makes the plan on Strong and carries it out on the card's choice in the same session; Link's own answers (map, skill) run on Quick; Hand off ▾ offers all three for the same session. Default leaves the model or the effort to the agent's own settings. Claude's own subagents are Link's two helpers (below); Codex's Ultra and Claude's ultracode, whole workflows of subagents, are not offered." />
+                                               Text="Each signs in once: Claude Code with Sign in below, Codex with 'codex login', Pi with its Sign in for the chosen provider. They spend your Claude or ChatGPT subscription. The task card offers each agent's own models and efforts and starts from Default. Plan first makes the plan on Strong and carries it out on the card's choice in the same session; Link's own answers (map, skill) run on Quick; Hand off ▾ offers all three for the same session. Default leaves the model or the effort to the agent's own settings. Claude's own subagents are Link's two helpers (below); Codex's Ultra and Claude's ultracode, whole workflows of subagents, are not offered." />
                                 </TextBlock.ToolTip>
                             </TextBlock>
 
@@ -282,6 +276,16 @@
                                         <Button Grid.Column="3" Height="26" Margin="6,0,0,0" Style="{StaticResource ChipButtonStyle}" Click="SignInClaude_OnClick"
                                                 Content="Sign in" ToolTip="Sign the chosen account in, or into another Claude account: Link opens the sign-in in the browser" />
                                     </Grid>
+                                    <!-- GLM's Coding Plan as an account of its own: the key goes into that account's settings, the user's own stay as they are. -->
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="64" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" Text="GLM" />
+                                        <PasswordBox x:Name="GlmKeyBox" Grid.Column="1" VerticalAlignment="Center" PasswordChanged="GlmKeyBox_OnPasswordChanged"
+                                                     ToolTip="Your Z.ai API key (z.ai, API Keys): Claude Code then runs on GLM's Coding Plan under the account GLM" />
+                                        <Button x:Name="GlmUseButton" Grid.Column="2" Height="26" Margin="6,0,0,0" Style="{StaticResource ChipButtonStyle}" IsEnabled="False"
+                                                Click="UseGlm_OnClick" Content="Use GLM"
+                                                ToolTip="Sets up the account GLM with this key and chooses it; Main goes back to Claude" />
+                                    </Grid>
                                     <Grid Margin="0,8,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="64" /><ColumnDefinition Width="*" /><ColumnDefinition Width="170" /></Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
@@ -328,12 +332,55 @@
                                     </Grid>
                                 </StackPanel>
                             </Border>
+
+                            <!-- Pi: a small agent on any provider's model; Link installs it and opens its sign-in in a console. -->
+                            <TextBlock Margin="2,18,0,6" Style="{StaticResource SectionLabelStyle}" Text="PI" />
+                            <Border Style="{StaticResource GlassCardStyle}" Padding="16,12">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <Ellipse x:Name="PiStatusDot" Style="{StaticResource StatusDotStyle}" />
+                                        <TextBlock x:Name="PiStatusText" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="Checking…" />
+                                        <Button Grid.Column="2" Margin="8,0,0,0" Style="{StaticResource ChipButtonStyle}" Height="26" Tag="Pi"
+                                                Click="ChooseAgent_OnClick" Content="Choose file…" />
+                                        <Button Grid.Column="3" Margin="6,0,0,0" Style="{StaticResource ChipButtonStyle}" Height="26" Tag="Pi"
+                                                Click="AutoAgent_OnClick" Content="Find automatically" />
+                                    </Grid>
+                                    <Grid Margin="0,12,0,0">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="64" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" Text="Provider" />
+                                        <ComboBox x:Name="PiProviderCombo" Grid.Column="1" SelectedIndex="0"
+                                                  ToolTip="Whose models Pi signs in to: the key or the sign-in stays in Pi's own folder, Link never sees it">
+                                            <ComboBoxItem Tag="zai" Content="GLM — Z.ai Coding Plan" />
+                                            <ComboBoxItem Tag="openrouter" Content="OpenRouter" />
+                                            <ComboBoxItem Tag="deepseek" Content="DeepSeek" />
+                                            <ComboBoxItem Tag="kimi-coding" Content="Kimi — Moonshot" />
+                                            <ComboBoxItem Tag="minimax" Content="MiniMax" />
+                                            <ComboBoxItem Tag="anthropic" Content="Anthropic" />
+                                            <ComboBoxItem Tag="openai" Content="OpenAI" />
+                                        </ComboBox>
+                                        <Button x:Name="PiInstallButton" Grid.Column="2" Height="26" Margin="6,0,0,0" Style="{StaticResource ChipButtonStyle}"
+                                                Click="InstallPi_OnClick" Content="Install"
+                                                ToolTip="Pi's own installer (pi.dev/install.ps1) in a console window: it asks before it installs" />
+                                        <Button Grid.Column="3" Height="26" Margin="6,0,0,0" Style="{StaticResource ChipButtonStyle}"
+                                                Click="SignInPi_OnClick" Content="Sign in"
+                                                ToolTip="Pi's sign-in to the chosen provider in a console window: a key or a browser sign-in" />
+                                    </Grid>
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="64" /><ColumnDefinition Width="*" /><ColumnDefinition Width="170" /></Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" Text="Default"
+                                                   ToolTip="What the task card starts with; Pi has no Quick or Strong setup of its own" />
+                                        <ComboBox x:Name="PiModelCombo" Grid.Column="1" ToolTip="The models of the providers Pi is signed in to" />
+                                        <ComboBox x:Name="PiEffortCombo" Grid.Column="2" Margin="6,0,0,0" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
                         <!-- Remote control: the user's own Telegram bot, messages with buttons and a review window's link. -->
                         <StackPanel x:Name="RemotePage">
                             <TextBlock Style="{StaticResource PageTitleStyle}" Text="Remote control" />
-                            <TextBlock Style="{StaticResource PageNoteStyle}" Text="Link's tasks in your Telegram bot; never the screen, the microphone, the chat or Settings." />
+                            <TextBlock Style="{StaticResource PageNoteStyle}" Text="Link's tasks in your Telegram bot; never the screen, the microphone or Settings." />
                             <TextBlock Margin="2,6,0,6" Style="{StaticResource SectionLabelStyle}" Text="TELEGRAM" />
                             <Border Style="{StaticResource GlassCardStyle}" Padding="16,10">
                                 <StackPanel>
@@ -366,7 +413,7 @@
                                     </Grid.RowDefinitions>
                                     <TextBlock VerticalAlignment="Center" Text="Show / hide" />
                                     <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Push to talk" />
-                                    <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Send prompt" />
+                                    <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Send the words in view" />
                                     <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="Capture desktop" />
                                     <TextBlock Grid.Row="4" VerticalAlignment="Center" Text="Capture active window" />
                                     <TextBlock Grid.Row="5" VerticalAlignment="Center" Text="Select region" />

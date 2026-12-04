@@ -9,13 +9,22 @@ namespace Link.Desktop.Models;
 public enum AgentProviderKind
 {
     ClaudeCode = 0,
-    Codex = 1
+    Codex = 1,
+    Pi = 3
 }
 
 public static class AgentProviderKinds
 {
     /// <summary>The agent's name where no settings are at hand.</summary>
-    public static string DefaultName(this AgentProviderKind kind) => kind == AgentProviderKind.ClaudeCode ? "Claude Code" : "Codex";
+    public static string DefaultName(this AgentProviderKind kind) => kind switch
+    {
+        AgentProviderKind.ClaudeCode => "Claude Code",
+        AgentProviderKind.Pi => "Pi",
+        _ => "Codex"
+    };
+
+    /// <summary>The agent's name where space is short: a row, a button.</summary>
+    public static string ShortName(this AgentProviderKind kind) => kind == AgentProviderKind.ClaudeCode ? "Claude" : kind.DefaultName();
 }
 
 /// <summary>
@@ -738,6 +747,15 @@ public sealed class AgentSettings
     /// <summary>Codex's reasoning effort, the last one chosen on the card; null: the effort of Codex's config.</summary>
     public string? CodexEffort { get; set; }
 
+    /// <summary>A chosen pi.cmd; null finds it in PATH and the usual install places.</summary>
+    public string? PiPath { get; set; }
+
+    /// <summary>Pi's model as "provider/id", such as zai/glm-5.4; null: the default model of Pi's settings.</summary>
+    public string? PiModel { get; set; }
+
+    /// <summary>Pi's thinking level, the last one chosen on the card; null: the level of Pi's settings.</summary>
+    public string? PiEffort { get; set; }
+
     // The Light and Deep levels; Standard is the model and effort above, the user's everyday choice. Light is the cheap
     // level (Link's own answers, such as the map): Haiku, and Codex's lightest model.
     public AgentLevelChoice ClaudeLight { get; set; } = new() { Model = LightClaudeModel, Effort = "low" };
@@ -815,6 +833,9 @@ public sealed class AgentSettings
         ClaudeEffort = Trimmed(ClaudeEffort);
         CodexModel = Trimmed(CodexModel);
         CodexEffort = Trimmed(CodexEffort);
+        PiPath = Trimmed(PiPath);
+        PiModel = Trimmed(PiModel);
+        PiEffort = Trimmed(PiEffort);
         foreach (var level in new[] { ClaudeLight ??= new(), ClaudeDeep ??= new(), CodexLight ??= new(), CodexDeep ??= new() })
         {
             level.Model = Newer(Trimmed(level.Model));
@@ -830,7 +851,8 @@ public sealed class AgentSettings
     public (string? Model, string? Effort) Level(AgentProviderKind provider, AgentLevel level)
     {
         var claude = provider == AgentProviderKind.ClaudeCode;
-        var choice = level switch
+        // Pi has no Light or Deep of its own: every level is its everyday model.
+        var choice = provider == AgentProviderKind.Pi ? null : level switch
         {
             AgentLevel.Light => claude ? ClaudeLight : CodexLight,
             AgentLevel.Deep => claude ? ClaudeDeep : CodexDeep,
@@ -843,16 +865,32 @@ public sealed class AgentSettings
     public (string? Model, string? Effort) OwnAnswers(AgentProviderKind provider) =>
         Level(provider, OwnAnswersOnLight ? AgentLevel.Light : AgentLevel.Standard);
 
-    public string? PathFor(AgentProviderKind provider) => provider == AgentProviderKind.ClaudeCode ? ClaudePath : CodexPath;
+    public string? PathFor(AgentProviderKind provider) => provider switch
+    {
+        AgentProviderKind.ClaudeCode => ClaudePath,
+        AgentProviderKind.Pi => PiPath,
+        _ => CodexPath
+    };
 
-    public string? ModelFor(AgentProviderKind provider) => provider == AgentProviderKind.ClaudeCode ? ClaudeModel : CodexModel;
+    public string? ModelFor(AgentProviderKind provider) => provider switch
+    {
+        AgentProviderKind.ClaudeCode => ClaudeModel,
+        AgentProviderKind.Pi => PiModel,
+        _ => CodexModel
+    };
 
-    public string? EffortFor(AgentProviderKind provider) => provider == AgentProviderKind.ClaudeCode ? ClaudeEffort : CodexEffort;
+    public string? EffortFor(AgentProviderKind provider) => provider switch
+    {
+        AgentProviderKind.ClaudeCode => ClaudeEffort,
+        AgentProviderKind.Pi => PiEffort,
+        _ => CodexEffort
+    };
 
     public void SetEffort(AgentProviderKind provider, string? effort)
     {
         if (provider == AgentProviderKind.ClaudeCode) ClaudeEffort = Trimmed(effort);
         else if (provider == AgentProviderKind.Codex) CodexEffort = Trimmed(effort);
+        else if (provider == AgentProviderKind.Pi) PiEffort = Trimmed(effort);
     }
 
     public AgentSettings Clone() => new()
@@ -866,6 +904,9 @@ public sealed class AgentSettings
         ClaudeEffort = ClaudeEffort,
         CodexModel = CodexModel,
         CodexEffort = CodexEffort,
+        PiPath = PiPath,
+        PiModel = PiModel,
+        PiEffort = PiEffort,
         ClaudeLight = new AgentLevelChoice { Model = ClaudeLight.Model, Effort = ClaudeLight.Effort },
         ClaudeDeep = new AgentLevelChoice { Model = ClaudeDeep.Model, Effort = ClaudeDeep.Effort },
         CodexLight = new AgentLevelChoice { Model = CodexLight.Model, Effort = CodexLight.Effort },

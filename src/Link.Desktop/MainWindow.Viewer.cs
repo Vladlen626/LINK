@@ -66,7 +66,7 @@ public partial class MainWindow
     /// <summary>Comments can be made on the Studio tab while a task is open there and takes words.</summary>
     private void AimComments()
     {
-        _viewerTask = Place.Tab == StudioTab.Studio && _open is { } work && (work.Busy || TakesWords(work)) ? work : null;
+        _viewerTask = _open is { } work && (work.Busy || TakesWords(work)) ? work : null;
         Viewer.CommentOn(_viewerTask, _viewerTask?.Record.Goal);
     }
 

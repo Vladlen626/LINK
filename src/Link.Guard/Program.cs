@@ -2,7 +2,8 @@ using System;
 using System.Text.Json;
 using Link.Guard;
 
-// Claude Code's PreToolUse and Stop hook: the call (or the end) as JSON on stdin; exit 2 refuses it, and stderr tells the
+// Claude Code's PreToolUse and Stop hook, and Pi's through Link's extension (docs/harness/pi-extension.ts), which sends
+// Pi's calls in Claude Code's shape: the call (or the end) as JSON on stdin; exit 2 refuses it, and stderr tells the
 // agent why. Anything this cannot read lets the call run: the guard never stops work by its own failure.
 try
 {

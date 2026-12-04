@@ -506,8 +506,10 @@ public sealed class TelegramBot : IDisposable
         }
 
         var rows = new List<object[]> { new[] { Button("As Settings say", "na") } };
+        // Pi has one level: its everyday model.
         rows.AddRange(Enum.GetValues<AgentLevel>().Select(level => Enum.GetValues<AgentProviderKind>()
-            .Select(agent => Button($"{(agent == AgentProviderKind.ClaudeCode ? "Claude" : "Codex")} · {level}", $"na:{agent}:{level}")).ToArray()));
+            .Where(agent => agent != AgentProviderKind.Pi || level == AgentLevel.Standard)
+            .Select(agent => Button($"{agent.ShortName()} · {level}", $"na:{agent}:{level}")).ToArray()));
         return ($"{goal} in {project.Name}\n\nWhich agent, and how strong?", rows);
     }
 

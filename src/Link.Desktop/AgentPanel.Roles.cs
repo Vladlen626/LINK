@@ -43,7 +43,7 @@ public partial class AgentPanel
             Style = (Style)FindResource("GhostButtonStyle"),
             Padding = new Thickness(6, 3, 8, 3),
             Margin = new Thickness(0, 6, 6, 0),
-            ToolTip = jellyfish.Hint,
+            ToolTip = new ToolTip { Content = jellyfish, ContentTemplate = (DataTemplate)FindResource("JellyfishTipTemplate") },
             Content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,

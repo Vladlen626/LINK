@@ -115,7 +115,7 @@ public sealed class GlobalHotkeyService : IDisposable
     private static string GetActionName(HotkeyAction action) => action switch
     {
         HotkeyAction.ShowHide => "Show/hide",
-        HotkeyAction.Send => "Send prompt",
+        HotkeyAction.Send => "Send the words in view",
         HotkeyAction.CaptureDesktop => "Desktop capture",
         HotkeyAction.CaptureActiveWindow => "Window capture",
         HotkeyAction.CaptureRegion => "Region capture",

@@ -47,11 +47,18 @@ public static class ClaudeAccounts
             ? new Dictionary<string, string>()
             : new Dictionary<string, string> { ["CLAUDE_CONFIG_DIR"] = Path.Combine(Root, account) };
 
-    /// <summary>A new account's folder, "Account 2" and on, its sessions shared with the user's own; returns its name.</summary>
-    public static async Task<string> AddAsync()
+    /// <summary>The account Link sets up for GLM's Coding Plan.</summary>
+    public const string Glm = "GLM";
+
+    /// <summary>
+    /// An account's folder, its sessions shared with the user's own: a new one, "Account 2" and on, or
+    /// <paramref name="name"/>'s, made when it is not there yet; returns its name.
+    /// </summary>
+    public static async Task<string> AddAsync(string? name = null)
     {
         var names = Names();
-        var name = Enumerable.Range(2, 100).Select(number => $"Account {number}").First(next => !names.Contains(next, StringComparer.OrdinalIgnoreCase));
+        name ??= Enumerable.Range(2, 100).Select(number => $"Account {number}").First(next => !names.Contains(next, StringComparer.OrdinalIgnoreCase));
+        if (Directory.Exists(Path.Combine(Root, name))) return name;
         var folder = Directory.CreateDirectory(Path.Combine(Root, name)).FullName;
         Directory.CreateDirectory(OwnProjects);
         // A junction needs no administrator, unlike a symbolic link, and .NET makes none: cmd's mklink does.

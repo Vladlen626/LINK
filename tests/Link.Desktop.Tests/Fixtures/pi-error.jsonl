@@ -1,0 +1,6 @@
+{"type":"session","version":3,"id":"0196f1a3-pi-error","timestamp":"2026-12-04T10:05:00.000Z","cwd":"C:\\Work\\Sample"}
+{"type":"agent_start"}
+{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"429 rate limit"}
+{"type":"message_end","message":{"role":"assistant","content":[],"model":"glm-4.6","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"cost":{"total":0}},"stopReason":"error","errorMessage":"Insufficient balance or no resource package."}}
+{"type":"agent_end"}
+{"type":"agent_settled","aborted":false}

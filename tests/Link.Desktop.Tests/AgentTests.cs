@@ -22,8 +22,11 @@ internal static class AgentTests
 
     public static async Task RunAsync()
     {
+        // Link's own packs, not the user's folder: a game's workspace (GameWorkspace) shows the same pack on any machine.
+        ToolPacks.Folder = ToolPacks.BuiltInFolder;
         ClaudeFixtures();
         CodexFixtures();
+        PiFixtures();
         Stats();
         ContextMeter();
         SpendSplit();
@@ -63,6 +66,8 @@ internal static class AgentTests
         RolesRead();
         RolePick();
         RoleSession();
+        RoleJoin();
+        RunLengthUsual();
         RoleKit();
         RoleSkills();
         RolesSaved();
@@ -525,6 +530,14 @@ internal static class AgentTests
         return folder;
     }
 
+    /// <summary>A temp folder of a Godot game: it shows Link's Godot pack when the packs folder is Link's own.</summary>
+    private static string GameWorkspace()
+    {
+        var folder = TempFolder();
+        File.WriteAllText(Path.Combine(folder, "project.godot"), string.Empty);
+        return folder;
+    }
+
     private static void WriteSkill(string workspace, string name, string description)
     {
         var folder = Path.Combine(ProjectSkills.FolderIn(workspace), name);
@@ -615,6 +628,47 @@ internal static class AgentTests
 
         var mcp = new CodexEventParser().Read("""{"type":"item.completed","item":{"id":"i1","type":"mcp_tool_call","server":"unreal-mcp","tool":"call_tool","arguments":{"toolset":"ActorTools","tool":"SpawnActor","arguments":{"label":"Lamp"}},"status":"completed"}}""");
         Program.Equal("Codex: an MCP call shows its server, its tool and what it asks", mcp.Single().Text, "unreal-mcp: call_tool ActorTools SpawnActor");
+    }
+
+    /// <summary>Pi's events as its JSON mode documents them: a search, a read, a failed build and an edit, then an API error.</summary>
+    private static void PiFixtures()
+    {
+        var run = Parse(new PiEventParser(@"C:\Work\Sample", 200_000), "pi-do.jsonl");
+        Program.Equal("Pi: the session id, the steps under Claude Code's names, the summary and completion",
+            (run.Parser.SessionId, string.Join(";", run.Events.Where(e => e.Kind == AgentEventKind.Tool).Select(e => e.Text)),
+                run.Parser.Summary, run.Events[^1].Kind),
+            ("0196f1a2-pi-session", "Grep: Round in src;Read: src/Round.cs;Bash: dotnet build;Edit: src/Round.cs",
+                "Totals now round to cents.", AgentEventKind.Completed));
+        Program.Equal("Pi: an edit's path is taken from the workspace", string.Join(";", run.Parser.ChangedFiles), @"C:\Work\Sample\src\Round.cs");
+        var stats = run.Parser.Stats;
+        Program.Equal("Pi stats: turns, calls, searches, searches before the first change, failed calls",
+            (stats.Turns, stats.ToolCalls, stats.Searches, stats.SearchesBeforeChange, stats.ToolErrors), (5, 4, 2, (int?)2, 1));
+        Program.Equal("Pi stats: the input counts the cache, the cost is Pi's own",
+            (stats.InputTokens, stats.CachedTokens, stats.OutputTokens, stats.CostUsd),
+            ((long?)7480, (long?)5750, (long?)115, (decimal?)0.0025m));
+
+        var error = Parse(new PiEventParser(@"C:\Work\Sample", null), "pi-error.jsonl");
+        Program.Equal("Pi: a retry is a status, a request that failed fails the run with the provider's message",
+            (error.Events.Any(e => e.Kind == AgentEventKind.Status && e.Text.StartsWith("Pi tries again (1 of 3)", StringComparison.Ordinal)),
+                error.Parser.Failed, error.Events[^1].Kind, error.Events[^1].Text),
+            (true, true, AgentEventKind.Error, "Insufficient balance or no resource package."));
+
+        var models = PiProvider.ParseModels(
+            "Warning: no key for openai\nprovider  model           context  max-out  thinking  images\nzai       glm-4.6         200K     128K     yes       no\nopenrouter  z-ai/glm-4.6  1.05M    64K      yes       no\n");
+        Program.Equal("Pi: the model list is the table under its header, its window read from 200K or 1.05M",
+            string.Join(";", models.Select(model => $"{model.Value}={model.Window}")),
+            "zai/glm-4.6=200000;openrouter/z-ai/glm-4.6=1050000");
+
+        var pi = new PiProvider(() => new AgentSettings(), _ => { });
+        var task = new AgentTask { Provider = AgentProviderKind.Pi, Workspace = @"C:\Work", Prompt = "Look", Images = [@"C:\Shots\a.png"] };
+        Program.Equal("Pi: its own skills and prompt templates stay off, the model and thinking are passed, an image goes with @",
+            string.Join(' ', pi.Arguments(task with { Model = "zai/glm-4.6", Effort = "high", ResumeSessionId = "s1" })),
+            $@"--mode json --no-skills --no-prompt-templates -e {PiProvider.ExtensionFile} --session s1 --model zai/glm-4.6 --thinking high @C:\Shots\a.png");
+        Program.Equal("Pi: Link's extension lies beside Link.exe and reads the guard, No-stop and the budget from the environment",
+            (File.Exists(PiProvider.ExtensionFile),
+                string.Join(";", pi.EnvironmentVariables(task with { NoStop = true, ContextBudget = 250_000 }).Where(each => each.Key != "LINK_GUARD").Select(each => $"{each.Key}={each.Value}")),
+                pi.EnvironmentVariables(task).Count(each => each.Key != "LINK_GUARD")),
+            (true, "LINK_NO_STOP=1;LINK_CONTEXT_BUDGET=250000", 0));
     }
 
     /// <summary>A task's numbers from its events: the Do fixtures follow the recorded format with searches, a failed build and two edits.</summary>
@@ -1222,6 +1276,11 @@ internal static class AgentTests
                     MarkdownRenderer.IsPicture(frame), MarkdownRenderer.LocalFile(Path.GetFileName(frame)), MarkdownRenderer.LocalFile(frame + ".gone"),
                     MarkdownRenderer.LocalFile("dotnet build")),
                 (frame, true, true, (string?)null, (string?)null, (string?)null));
+            var temp = Path.GetDirectoryName(frame)!;
+            Program.Equal("answers: a path from the task's folder, its line, and a folder are links too",
+                (MarkdownRenderer.LocalFile(Path.GetFileName(frame), temp), MarkdownRenderer.LocalFile(Path.GetFileName(frame) + ":42", temp),
+                    MarkdownRenderer.LocalFile(".", temp), MarkdownRenderer.LocalFile("gone.txt", temp), MarkdownRenderer.LocalFile("", temp)),
+                (frame, frame, Path.GetFullPath(temp), (string?)null, (string?)null));
         }
         finally
         {
@@ -1408,7 +1467,7 @@ internal static class AgentTests
     /// <summary>Specialists as files: the eight that ship beside Link, a workspace's own that add or replace by file name, and junk skipped.</summary>
     private static void RolesRead()
     {
-        var builtIn = ProjectRoles.In(null);
+        var builtIn = ProjectRoles.BuiltIn();
         Program.Equal("roles: eight ship beside Link, by name",
             string.Join("|", builtIn.Select(role => role.Name)),
             "3D Artist|Build / Performance|Gameplay Developer|Level Artist|QA / Playtest|Rigger / Animator|Technical Designer|UI/UX Designer");
@@ -1420,19 +1479,26 @@ internal static class AgentTests
             (rigger.Name, rigger.Effort, string.Join("+", rigger.Keywords.Take(2)), rigger.Keywords.Contains("animat"), rigger.FilePath.EndsWith("rigger-animator.md", StringComparison.Ordinal)),
             ("Rigger / Animator", "medium", "rigging+rigged", true, true));
 
-        var workspace = TempFolder();
+        var plain = TempFolder();
+        var workspace = GameWorkspace();
         try
         {
-            var folder = ProjectRoles.FolderIn(workspace);
-            Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, "qa-playtest.md"),
-                "<!-- the game's own checker -->\n---\nname: QA of this game\ndescription: Our checker.\nkeywords: smoke, плейтест\nskills: game-check\neffort: high\n---\nCheck by the game's script.\n");
-            File.WriteAllText(Path.Combine(folder, "audio.md"), "---\nname: Audio\ndescription: Sound.\nkeywords: sound, звук\n---\nMix the sound.");
-            File.WriteAllText(Path.Combine(folder, "plain.md"), "Just notes, no front matter.");
-            File.WriteAllText(Path.Combine(folder, "nameless.md"), "---\ndescription: No name.\nkeywords: x\n---\nBody");
-            File.WriteAllText(Path.Combine(folder, "notes.txt"), "---\nname: Not a role\n---\nBody");
+            foreach (var each in new[] { plain, workspace })
+            {
+                var folder = ProjectRoles.FolderIn(each);
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(Path.Combine(folder, "qa-playtest.md"),
+                    "<!-- the game's own checker -->\n---\nname: QA of this game\ndescription: Our checker.\nkeywords: smoke, плейтест\nskills: game-check\neffort: high\n---\nCheck by the game's script.\n");
+                File.WriteAllText(Path.Combine(folder, "audio.md"), "---\nname: Audio\ndescription: Sound.\nkeywords: sound, звук\n---\nMix the sound.");
+                File.WriteAllText(Path.Combine(folder, "plain.md"), "Just notes, no front matter.");
+                File.WriteAllText(Path.Combine(folder, "nameless.md"), "---\ndescription: No name.\nkeywords: x\n---\nBody");
+                File.WriteAllText(Path.Combine(folder, "notes.txt"), "---\nname: Not a role\n---\nBody");
+            }
+
+            Program.Equal("roles: a workspace that shows no engine or game tool has only its own",
+                string.Join("|", ProjectRoles.In(plain).Select(role => role.Id)), "audio|qa-playtest");
             var roles = ProjectRoles.In(workspace);
-            Program.Equal("roles: a workspace file adds a role; junk, a file without a name and other extensions are skipped",
+            Program.Equal("roles: a game's workspace file adds a role; junk, a file without a name and other extensions are skipped",
                 string.Join("|", roles.Select(role => role.Id)),
                 "3d-artist|audio|build-engineer|gameplay-developer|level-artist|qa-playtest|rigger-animator|technical-designer|ui-ux-designer");
             var own = roles.First(role => role.Id == "qa-playtest");
@@ -1441,10 +1507,11 @@ internal static class AgentTests
             Program.Equal("roles: Find by file name, none for General and for a role whose file is gone",
                 (ProjectRoles.Find("audio", workspace)?.Name, ProjectRoles.Find("AUDIO", workspace)?.Name, ProjectRoles.Find("audio", null)?.Name, ProjectRoles.Find(null, workspace)?.Name, ProjectRoles.Find("gone", workspace)?.Name),
                 ("Audio", "Audio", (string?)null, (string?)null, (string?)null));
-            Program.Equal("roles: no workspace folder, no workspace at all", (ProjectRoles.In(Path.Combine(workspace, "none")).Count, ProjectRoles.In(null).Count), (8, 8));
+            Program.Equal("roles: no workspace folder, no workspace at all: none of the game's", (ProjectRoles.In(Path.Combine(workspace, "none")).Count, ProjectRoles.In(null).Count), (0, 0));
         }
         finally
         {
+            DeleteFolder(plain);
             DeleteFolder(workspace);
         }
 
@@ -1461,7 +1528,7 @@ internal static class AgentTests
     /// </summary>
     private static void RolePick()
     {
-        var roles = ProjectRoles.In(null);
+        var roles = ProjectRoles.BuiltIn();
         string? Id(string brief) => ProjectRoles.Pick(brief, roles).FirstOrDefault()?.Id;
         Program.Equal("suggest: a Russian brief about an animation is the rigger",
             (Id("Переделай анимацию прыжка Нори"), Id("Fix the foot sliding in the run cycle")), ("rigger-animator", "rigger-animator"));
@@ -1472,6 +1539,9 @@ internal static class AgentTests
                 Id("Draw the HUD in Figma"), Id("Add an Enhanced Input action in a Blueprint")),
             ("3d-artist", "level-artist", "qa-playtest", "technical-designer", "ui-ux-designer", "gameplay-developer"));
         Program.Equal("suggest: case does not matter", Id("PACKAGING FAILS"), "build-engineer");
+        Program.Equal("suggest: a fix, a design to build or a page without a build calls for no role that only reports or specifies",
+            (Id("Почини краш при старте"), Id("Fix the crash on start"), Id("Продумай архитектуру и сделай"), Id("Одна HTML-страница, без npm и сборки")),
+            ((string?)null, (string?)null, (string?)null, (string?)null));
         Program.Equal("suggest: a keyword counts only at the start of a word, and no keyword is General",
             (Id("The inanimate object"), Id("Rename the variable"), Id(string.Empty), ProjectRoles.Pick("Fix the animation", []).Count), ((string?)null, (string?)null, (string?)null, 0));
         Program.Equal("pick: at most three, in the order the work flows, the lead first",
@@ -1483,9 +1553,9 @@ internal static class AgentTests
     /// <summary>What a new session is told of its specialists and skills, and where.</summary>
     private static void RoleSession()
     {
-        var rigger = ProjectRoles.Find("rigger-animator", null)!;
-        var artist = ProjectRoles.Find("3d-artist", null)!;
-        var workspace = TempFolder();
+        var rigger = ProjectRoles.BuiltIn().First(role => role.Id == "rigger-animator");
+        var artist = ProjectRoles.BuiltIn().First(role => role.Id == "3d-artist");
+        var workspace = GameWorkspace();
         try
         {
             WriteSkill(workspace, "blender-anim", "Animate in Blender.");
@@ -1493,8 +1563,8 @@ internal static class AgentTests
             var text = ProjectRoles.SessionText([rigger], ["blender-anim", "unreal-animbp"], workspace);
             Program.Equal("role text: the name and the body, then the skills the workspace has, as relative files",
                 (text.StartsWith("## Your role: Rigger / Animator\n## Duties", StringComparison.Ordinal), text.EndsWith("\n\nRead first: .agents/skills/blender-anim/SKILL.md", StringComparison.Ordinal),
-                    text.Contains("unreal-animbp"), text.Contains("<!--")),
-                (true, true, false, false));
+                    text.Contains("unreal-animbp"), text.Contains("<!--"), text.Contains("\n\n" + ProjectRoles.GoalFirst + "\n\nRead first")),
+                (true, true, false, false, true));
             Program.Equal("role text: a role without skills has no line, no role and no skills nothing, skills alone only the line",
                 (ProjectRoles.SessionText([rigger], [], workspace).Contains("Read first"), ProjectRoles.SessionText([], [], workspace), ProjectRoles.SessionText([], ["blender-anim", "other"], workspace)),
                 (false, string.Empty, "Read first: .agents/skills/blender-anim/SKILL.md, .agents/skills/other/SKILL.md"));
@@ -1525,6 +1595,62 @@ internal static class AgentTests
         {
             DeleteFolder(workspace);
         }
+    }
+
+    /// <summary>
+    /// The specialists later words call in, what the session that goes on is told of them, and those a new session keeps.
+    /// </summary>
+    private static void RoleJoin()
+    {
+        var roles = ProjectRoles.BuiltIn();
+        string Ids(IEnumerable<AgentRole> joined) => string.Join("|", joined.Select(role => role.Id));
+        Program.Equal("join: words about the model call the 3D Artist into a task the rigger has",
+            Ids(ProjectRoles.Joining("Now fix the mesh topology and retarget the run cycle", ["rigger-animator"], roles)), "3d-artist");
+        Program.Equal("join: a role the task has under its old name does not join again, nor do words of none",
+            (Ids(ProjectRoles.Joining("Add an Enhanced Input action in a Blueprint", ["unreal-developer"], roles)), Ids(ProjectRoles.Joining("Fix the crash", [], roles))), (string.Empty, string.Empty));
+        Program.Equal("join: at most three, in the order of the words",
+            Ids(ProjectRoles.Joining("Make a low-poly mesh in Blender, retarget the animation, add an Enhanced Input action in a Blueprint, then a playtest and a bug report", [], roles)),
+            "3d-artist|rigger-animator|gameplay-developer");
+        Program.Equal("join: a new session keeps the last three that joined, in their order",
+            (string.Join("|", ProjectRoles.Current(["a", "b", "c", "d"])), string.Join("|", ProjectRoles.Current(["a", "b"])), ProjectRoles.Current([]).Count), ("b|c|d", "a|b", 0));
+
+        var rigger = roles.First(role => role.Id == "rigger-animator");
+        var artist = roles.First(role => role.Id == "3d-artist") with { Skills = ["blender-model"] };
+        var workspace = GameWorkspace();
+        try
+        {
+            WriteSkill(workspace, "blender-model", "Model in Blender.");
+            var text = ProjectRoles.JoinText([artist], rigger, workspace);
+            Program.Equal("join text: the role's name and body, the task's lead leads, the goal first, then its own skills to read",
+                (text.StartsWith("## Joining your roles: 3D Artist\nThe latest words call for this role as well: each part of the work by the role it belongs to; where they differ, Rigger / Animator leads.\n\n### 3D Artist\n", StringComparison.Ordinal),
+                    text.Contains("\n\n" + ProjectRoles.GoalFirst + "\n\nRead first: .agents/skills/blender-model/SKILL.md"), text.EndsWith("blender-model/SKILL.md", StringComparison.Ordinal)),
+                (true, true, true));
+            Program.Equal("join text: with no lead the first that joins leads, two are 'these roles', none is nothing",
+                (ProjectRoles.JoinText([rigger, artist], null, workspace).Contains("call for these roles as well: each part of the work by the role it belongs to; where they differ, Rigger / Animator leads."),
+                    ProjectRoles.JoinText([rigger], null, workspace).Contains("Read first"), ProjectRoles.JoinText([], rigger, workspace)),
+                (true, false, string.Empty));
+        }
+        finally
+        {
+            DeleteFolder(workspace);
+        }
+    }
+
+    /// <summary>The tool calls an agent's runs in a project usually stay within, past which Link asks whether a run goes on.</summary>
+    private static void RunLengthUsual()
+    {
+        AgentRunRecord Run(int calls, AgentProviderKind provider = AgentProviderKind.ClaudeCode, bool judge = false) =>
+            new() { Provider = provider, ToolCalls = calls, Judge = judge };
+        AgentTaskRecord Task(params AgentRunRecord[] runs) => new() { Goal = "g", Workspace = @"C:\Work", Runs = [.. runs] };
+        Program.Equal("run length: three of four runs stayed within it, across the project's tasks (nearest rank)",
+            (RunLength.Usual([Task(Run(10), Run(40), Run(20)), Task(Run(30), Run(50))], AgentProviderKind.ClaudeCode),
+                RunLength.Usual([Task(Run(1), Run(2), Run(3), Run(4), Run(5), Run(6), Run(7), Run(8))], AgentProviderKind.ClaudeCode)),
+            ((int?)40, (int?)6));
+        Program.Equal("run length: fewer than five runs say nothing; the final check's runs, runs without a call and the other agent's do not count",
+            (RunLength.Usual([Task(Run(10), Run(20), Run(30), Run(40))], AgentProviderKind.ClaudeCode),
+                RunLength.Usual([Task(Run(10), Run(20), Run(30), Run(40), Run(500, judge: true), Run(0), Run(900, AgentProviderKind.Codex))], AgentProviderKind.ClaudeCode),
+                RunLength.Usual([], AgentProviderKind.Codex)),
+            ((int?)null, (int?)null, (int?)null));
     }
 
     /// <summary>What a tool call opens of a task's kit, and the kit as the user sees it, lit by what was opened.</summary>
@@ -1569,7 +1695,7 @@ internal static class AgentTests
             new("save-system", "Save games to slots.", string.Empty),
             new("sound-mix", "Mix the sound.", string.Empty)
         ];
-        var rigger = ProjectRoles.Find("rigger-animator", null)!;
+        var rigger = ProjectRoles.BuiltIn().First(role => role.Id == "rigger-animator");
         string Picked(string brief, AgentRole? role, params ProjectSkill[] among) =>
             string.Join(",", ProjectRoles.SkillsFor(brief, role is null ? [] : [role], among.Length > 0 ? among : skills));
 
@@ -1786,7 +1912,7 @@ internal static class AgentTests
     /// <summary>Compact: the same agent in a new session from the state, as the user edited it, told the task's specialist and skills like any new session.</summary>
     private static void CompactSession()
     {
-        var workspace = TempFolder();
+        var workspace = GameWorkspace();
         try
         {
             WriteSkill(workspace, "blender-anim", "Animate in Blender.");
@@ -2609,6 +2735,9 @@ internal static class AgentTests
         var workspace = TempFolder();
         try
         {
+            // The rigger as the workspace's own role: a game's workspace would bring its pack's skills into the cards.
+            Directory.CreateDirectory(ProjectRoles.FolderIn(workspace));
+            File.Copy(Path.Combine(ProjectRoles.BuiltInFolder, "rigger-animator.md"), Path.Combine(ProjectRoles.FolderIn(workspace), "rigger-animator.md"));
             var caps = new AgentCapabilities(true, true, true, "Anthropic");
             HarnessInput Input(AgentTaskRecord? task = null) => new(workspace, "Claude Code", "Opus 5.5 · Medium", "Link picked it: a usual task", caps, 400_000)
             {
@@ -3515,6 +3644,20 @@ internal static class AgentTests
             Program.Equal("endpoint: any other address is another provider's, and no plan",
                 (proxy.Custom, proxy.Plan, proxy.Name), (true, false, "API at proxy.example.com"));
 
+            // Settings' "Use GLM": the plan's address, key and models written into an account's settings, the rest kept.
+            File.WriteAllText(file, """{"theme":"dark","env":{"ANTHROPIC_API_KEY":"sk-old","OTHER":"1"}}""");
+            ClaudeEndpoint.WriteGlm(file, "link-test-key");
+            var written = ClaudeEndpoint.Read(file);
+            Program.Equal("endpoint: Use GLM writes the plan with its key and models, drops the old key and keeps the rest",
+                (written.Name, written.Key, string.Join(",", written.Families.Select(each => $"{each.Key}={each.Value}")),
+                    written.Variables.ContainsKey("ANTHROPIC_API_KEY"), written.Variables.GetValueOrDefault("OTHER"),
+                    File.ReadAllText(file).Contains("\"theme\": \"dark\"", StringComparison.Ordinal)),
+                ("GLM Coding Plan at api.z.ai", "link-test-key", "opus=glm-5.4[1m],sonnet=glm-5.4[1m],haiku=glm-5.3-flash[1m]",
+                    false, "1", true));
+            File.Delete(file);
+            ClaudeEndpoint.WriteGlm(file, "k2");
+            Program.Equal("endpoint: Use GLM makes the file when there is none", ClaudeEndpoint.Read(file).Key, "k2");
+
             // The run's own settings: Claude Code's config folder, read again only once the file changed.
             File.WriteAllText(file, glm);
             var first = ClaudeEndpoint.Of(null);
@@ -3544,9 +3687,15 @@ internal static class AgentTests
             Program.Equal("Claude on another provider's address offers the families it maps, each model once by its label; its code goes to the host",
                 (string.Join(",", claude.Models.Select(model => $"{model.Value}={model.Label}")), claude.Capabilities.SeesCode, claude.Capabilities.Subscription),
                 ("opus=glm-5.4 (Opus family),haiku=glm-5.3-flash (Haiku family)", "api.z.ai", true));
-            Program.Equal("Claude: a full Claude name is given as its family where the address maps it; the rest stays",
-                (claude.Takes("claude-opus-5-5"), claude.Takes("claude-haiku-5-5"), claude.Takes("claude-fable-5-1"), claude.Takes("opus"), claude.Takes(null)),
-                ("opus", "haiku", "claude-fable-5-1", "opus", (string?)null));
+            Program.Equal("Claude: a Claude name is given as the listed family of its model; one the address does not map is none; the rest stays",
+                (claude.Takes("claude-opus-5-5"), claude.Takes("claude-haiku-5-5"), claude.Takes("claude-sonnet-5-5"), claude.Takes("sonnet"),
+                    claude.Takes("claude-fable-5-1"), claude.Takes("opus"), claude.Takes("glm-5.4"), claude.Takes(null)),
+                ("opus", "haiku", "opus", "opus", (string?)null, "opus", "glm-5.4", (string?)null));
+            Program.Equal("Claude on GLM's plan: three efforts, high and xhigh are its High, and a run names High when no effort is chosen",
+                (string.Join(",", claude.Efforts.Select(effort => effort.Value)), claude.TakesEffort("xhigh"), claude.TakesEffort("max"),
+                    After(task, "--effort"), After(task with { Effort = "xhigh" }, "--effort"), After(task with { Effort = "max" }, "--effort"),
+                    After(task with { Effort = "low" }, "--effort"), After(task with { Model = "claude-fable-5-1" }, "--model")),
+                ("low,medium,max", "medium", "max", "medium", "medium", "max", "low", (string?)null));
             Program.Equal("Claude on another provider's address: the family's alias for a full name, and Auto without the CLI's own asking",
                 (After(task, "--model"), After(task, "--permission-mode"), After(task with { AutoApprove = true }, "--permission-mode"),
                     After(task with { AutoApprove = true, NoStop = true }, "--permission-mode")),
@@ -3567,6 +3716,8 @@ internal static class AgentTests
                 (claude.Models.Count, claude.Models[0].Value, claude.Takes("claude-opus-5-5"), After(task, "--model"),
                     After(task with { AutoApprove = true }, "--permission-mode"), claude.EnvironmentVariables(task).Count, claude.Capabilities.SeesCode),
                 (8, "opus", "claude-opus-5-5", "claude-opus-5-5", "auto", 3, "Anthropic"));
+            Program.Equal("Claude on Anthropic's address: its five efforts as they are, and no effort named when none is chosen",
+                (claude.Efforts.Count, claude.TakesEffort("xhigh"), After(task, "--effort")), (5, "xhigh", (string?)null));
         }
         finally
         {
@@ -3853,7 +4004,7 @@ internal static class AgentTests
     /// <summary>Every specialist a brief names, in the order the work flows: where their words first occur.</summary>
     private static void RoleSuggestAll()
     {
-        var roles = ProjectRoles.In(null);
+        var roles = ProjectRoles.BuiltIn();
         string Ids(string brief) => string.Join(", ", ProjectRoles.SuggestAll(brief, roles).Select(role => role.Id));
         Program.Equal("suggest all: a brief that goes from a model to its animation to the game names the specialists in that order",
             (Ids("Сделай 3д модель кабана, анимация бега и блюпринт для него"), Ids("Add the Enhanced Input action in a Blueprint, then retarget the animation, then make a low-poly mesh in Blender")),
@@ -3912,7 +4063,7 @@ internal static class AgentTests
     /// <summary>A role file's <c>color:</c> line is read ("#RRGGBB" or none); the eight roles that ship keep theirs; a workspace role is given a free one.</summary>
     private static void RoleColorFiles()
     {
-        var builtIn = ProjectRoles.In(null);
+        var builtIn = ProjectRoles.BuiltIn();
         Program.Equal("role color files: each built-in role names its own color in its file",
             string.Join(",", builtIn.Select(role => role.Id + "=" + role.Color)),
             "3d-artist=#A78BFA,build-engineer=#A3E635,gameplay-developer=#6C9EF8,level-artist=#34D399,qa-playtest=#F87171,rigger-animator=#F472B6,technical-designer=#FBBF24,ui-ux-designer=#38BDF8");
@@ -3920,7 +4071,7 @@ internal static class AgentTests
         Program.Equal("role color files: the eight colors differ, and none is Link's orange",
             (colors.Distinct().Count(), colors.Contains(ProjectRoles.LinkColor)), (8, false));
 
-        var workspace = TempFolder();
+        var workspace = GameWorkspace();
         try
         {
             var folder = ProjectRoles.FolderIn(workspace);
@@ -3964,13 +4115,21 @@ internal static class AgentTests
         Program.Equal("harness meter: the other sections have none",
             HarnessView.Build(new HarnessInput(null, "Claude Code", "Opus 5.5", "x", caps, 400_000) { ContextUsed = 1000 }).Sections.Count(section => section.Meter is not null), 1);
 
-        string? RoleColor(string? roleId) =>
-            HarnessView.Build(new HarnessInput(null, "Claude Code", "Opus 5.5", "x", caps, 400_000)
-            {
-                Task = roleId is null ? null : new AgentTaskRecord { Goal = "Goal", Workspace = "w", RoleIds = [roleId] }
-            }).Sections.Single(section => section.Title == "Instructions").Links.SingleOrDefault(link => link.Color is not null)?.Color;
-        Program.Equal("harness role: its jellyfish is the role's color; none without a role or for a role whose file is gone",
-            (RoleColor("rigger-animator"), RoleColor(null), RoleColor("gone")), ("#F472B6", (string?)null, (string?)null));
+        var game = GameWorkspace();
+        try
+        {
+            string? RoleColor(string? roleId) =>
+                HarnessView.Build(new HarnessInput(game, "Claude Code", "Opus 5.5", "x", caps, 400_000)
+                {
+                    Task = roleId is null ? null : new AgentTaskRecord { Goal = "Goal", Workspace = game, RoleIds = [roleId] }
+                }).Sections.Single(section => section.Title == "Instructions").Links.SingleOrDefault(link => link.Color is not null)?.Color;
+            Program.Equal("harness role: its jellyfish is the role's color; none without a role or for a role whose file is gone",
+                (RoleColor("rigger-animator"), RoleColor(null), RoleColor("gone")), ("#F472B6", (string?)null, (string?)null));
+        }
+        finally
+        {
+            Directory.Delete(game, true);
+        }
     }
 
     /// <summary>The Studio's tasks sidebar is open unless it was folded; an older settings.json, and one with a Studio section from before, open it.</summary>
@@ -4001,6 +4160,7 @@ internal static class AgentTests
         public IReadOnlyList<AgentChoice> Models => [];
         public IReadOnlyList<AgentChoice> EffortsOf(string? model) => [];
         public (string? Model, string? Effort) OwnSetup => (null, null);
+        public string? FindExecutable() => null;
 
         public Task<IReadOnlyList<AgentLimit>> ReadLimitsAsync(CancellationToken cancellationToken) =>
             System.Threading.Tasks.Task.FromResult<IReadOnlyList<AgentLimit>>([]);
@@ -4146,7 +4306,7 @@ See shots/flat.png. Not crate.blend or a.pngx.")),
             string.Join("|", builtIn.Select(pack => $"{pack.Id}={pack.Name}:{string.Join(",", pack.Detect)}")),
             "blender=Blender:*.blend|cascadeur=Cascadeur:*.casc|godot=Godot:project.godot|perforce=Perforce:.p4config,p4config.txt,P4CONFIG|" +
             "unity=Unity:ProjectSettings/ProjectVersion.txt|unreal=Unreal:*.uproject");
-        var roleIds = ProjectRoles.In(null).Select(role => role.Id).ToHashSet();
+        var roleIds = ProjectRoles.BuiltIn().Select(role => role.Id).ToHashSet();
         Program.Equal("tool packs: each role a pack adds to is a built-in role",
             builtIn.Where(pack => Directory.Exists(Path.Combine(pack.Folder, "roles")))
                 .SelectMany(pack => Directory.GetFiles(Path.Combine(pack.Folder, "roles"), "*.md").Select(Path.GetFileNameWithoutExtension))
@@ -4247,7 +4407,7 @@ See shots/flat.png. Not crate.blend or a.pngx.")),
             Program.Equal("tool packs: a role takes each of the workspace's packs in turn",
                 (artist.Body.Contains("## In Blender"), artist.Body.Contains("## In Unreal"), artist.Skills.Contains("blender-model")), (true, true, true));
             Program.Equal("tool packs: without the packs the role is the engine's-free one",
-                ProjectRoles.Find("3d-artist", null)!.Body.Contains("## In "), false);
+                ProjectRoles.BuiltIn().First(role => role.Id == "3d-artist").Body.Contains("## In "), false);
 
             var lessons = ToolPacks.Lessons(workspace, DateTimeOffset.Now.AddMinutes(-1));
             Program.Equal("tool packs: a copy written during the task that differs from the pack's is a lesson; an older one is not",

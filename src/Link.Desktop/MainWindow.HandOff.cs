@@ -25,11 +25,14 @@ public partial class MainWindow
         if ((ResumableTask(work)?.Task ?? work.Origin) is not { } template) return;
         var record = work.Record;
         var state = TaskState.CompactContinue(record, null, record.Workspace, words, AgentName);
+        record.Add(AgentEntryKind.You, words + ImagesNote(images));
+        // The new session is told the task's current specialists: those the words call for among them.
+        JoinRoles(record, words);
+        record.RoleIds = [.. ProjectRoles.Current(record.RoleIds)];
         var task = AgentCoordinator.CompactTask(template, record, state, images) with
         {
             AllowedTools = AgentCoordinator.Tools(work.Project, template.Workspace)
         };
-        record.Add(AgentEntryKind.You, words + ImagesNote(images));
         _ = StartCompactedAsync(work, task, why, phase);
     }
 
@@ -66,8 +69,8 @@ public partial class MainWindow
             RunLabel = $"Hand off to {AgentName(to)}",
             FixedProvider = true,
             AutoEffort = record.AutoEffort && _settings.Current.Agent.AutoEffort,
-            // The new session works as the task's specialists.
-            RoleIds = record.RoleIds,
+            // The new session works as the task's current specialists.
+            RoleIds = ProjectRoles.Current(record.RoleIds),
             Skills = record.Skills
         };
         var card = Build() with { Renew = Build };
@@ -143,7 +146,8 @@ public partial class MainWindow
                 RunLabel = "Compact",
                 FixedProvider = true,
                 AutoEffort = record.AutoEffort && _settings.Current.Agent.AutoEffort,
-                RoleIds = record.RoleIds,
+                // A new session is told only the task's current specialists, not every one it took in.
+                RoleIds = ProjectRoles.Current(record.RoleIds),
                 Skills = record.Skills
             };
         }
@@ -200,9 +204,11 @@ public partial class MainWindow
         record.Add(AgentEntryKind.HandOff, fresh is null ? $"Back to {AgentName(provider)}, its own session"
             : $"Back to {AgentName(provider)}, a fresh session from the task's state · {fresh}");
         record.Handovers.Add($"── Back to {AgentName(provider)} ──\n{prompt}");
+        if (fresh is not null) record.RoleIds = [.. ProjectRoles.Current(record.RoleIds)];
         await StartAgentAsync(work, template with
         {
             Provider = provider,
+            RoleIds = [.. record.RoleIds],
             ResumeSessionId = fresh is null ? session : null,
             Prompt = prompt,
             Model = back.Model,

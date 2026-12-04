@@ -18,9 +18,6 @@ public interface ITextToSpeech : IDisposable
     /// </summary>
     Task SpeakAsync(string text, SpeechOptions options, CancellationToken cancellationToken);
 
-    /// <summary>An answer to read is on its way: the voice gets ready (a connection, a model in memory).</summary>
-    void Prepare(SpeechOptions options);
-
     /// <summary>Silences everything at once.</summary>
     void Stop();
 }
@@ -61,8 +58,6 @@ public interface ITextToSpeechProvider : IDisposable
     /// it plays; zero for one that is made faster than it plays.
     /// </summary>
     TimeSpan Prebuffer { get; }
-
-    void Prepare(SpeechOptions options);
 
     /// <summary>Hands the speech of the text over block by block while it is made; completes after the last one.</summary>
     Task SynthesizeAsync(string text, SpeechOptions options, Action<PcmAudio> audio, CancellationToken cancellationToken);

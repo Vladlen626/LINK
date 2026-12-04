@@ -14,8 +14,8 @@ namespace Link.Desktop;
 // once (MainWindow.Works). The Studio lists the project's tasks, a card comes before a new one, and a task shows as one
 // thread, as in the agents' own apps: the user's words, each run with its steps folded, its answer and files, notes of
 // hand-overs, models and limits, the agent's question as a choice. Stop, corrections, decisions, models, hand-overs and
-// undo work on the open task. The agent stays out of the chat's way: no status line of its own steps, and of the voice
-// only "started" and "finished".
+// undo work on the open task. The agent keeps quiet: no status line of its own steps, and of the voice only "started"
+// and "finished".
 public partial class MainWindow
 {
     // A run that ends on one of these ran out of its limit: the other agent can take the task over.
@@ -35,8 +35,6 @@ public partial class MainWindow
     private const int StepsHandedOn = 40;
     // So many of a run's steps stay with the run in the task's record, for its thread.
     private const int StepsKeptPerRun = 60;
-    // How much diff goes with "Discuss in chat"; a bigger one goes as numbers of lines.
-    private const int DiffForChat = 30_000;
     private readonly AgentCoordinator _agents;
     private readonly AgentLimits _limits;
     // What the agents spent at API prices, as ccusage reads their logs: the line under the usage bars.
@@ -81,9 +79,9 @@ public partial class MainWindow
 
     private AgentProviderKind StartProvider => StartingAgent().Provider;
 
-    private static string ShortName(AgentProviderKind provider) => provider == AgentProviderKind.ClaudeCode ? "Claude" : "Codex";
+    private static string ShortName(AgentProviderKind provider) => provider.ShortName();
 
-    /// <summary>The agent that takes the task over at a usage limit: Claude and Codex each have the other.</summary>
+    /// <summary>The agent that takes the task over at a usage limit: Claude and Codex each have the other, Pi has Claude.</summary>
     private static AgentProviderKind Other(AgentProviderKind provider) =>
         provider == AgentProviderKind.ClaudeCode ? AgentProviderKind.Codex : AgentProviderKind.ClaudeCode;
 
@@ -97,46 +95,8 @@ public partial class MainWindow
                                    work.Project.Id == _projects.ActiveProject.Id &&
                                    (work.Busy || ResumableTask(work) is not null);
 
-    /// <summary>
-    /// The input to the agent. On the Agent route Enter gives it to the open task as the next words of its thread: a
-    /// correction while the agent works, a reply after it; the chips go along, the screen and pictures as images.
-    /// Ctrl+Enter, or no open task, opens the card of a new one: nothing runs before Run there.
-    /// </summary>
-    private async Task SendToAgentAsync(bool newTask)
-    {
-        RemoveMissingContextFiles();
-        var takesWords = !newTask && TaskTakesWords;
-        if (string.IsNullOrWhiteSpace(PromptBox.Text))
-        {
-            SetError(takesWords ? "Write what the agent should hear." : "Write what the agent should do.");
-            return;
-        }
-
-        var project = _projects.ActiveProject;
-        var snapshot = await TakeSnapshotAsync(project, PromptBox.Text);
-        // The images stay on disk while the agent may still read them.
-        _attempts.Keep(snapshot);
-        if (!takesWords)
-        {
-            OpenAgentCard(snapshot);
-            return;
-        }
-
-        var (words, images) = AgentCoordinator.Words(snapshot, newTask: false);
-        if (PromptBox.Text.Trim() == snapshot.Text) ClearSentInput(PromptBox.Text);
-        // The Studio tab follows, without coming over what is being written; its dot shows the agent at work.
-        ShowOpenTask();
-        if (_open is { } work) ContinueAgent(work, words, images);
-    }
-
-    /// <summary>New task in the Studio: a card with what is in Link's input and chips, maybe nothing yet; it runs beside the tasks at work.</summary>
-    private async Task OpenNewTaskCardAsync()
-    {
-        RemoveMissingContextFiles();
-        var snapshot = await TakeSnapshotAsync(_projects.ActiveProject, PromptBox.Text);
-        _attempts.Keep(snapshot);
-        OpenAgentCard(snapshot);
-    }
+    /// <summary>New task in the Studio: an empty card with the project's note and the auto frame; it runs beside the tasks at work.</summary>
+    private void OpenNewTaskCard() => OpenAgentCard(TakeSnapshot(_projects.ActiveProject));
 
     private AgentPanel CreateAgentPanel()
     {
@@ -179,12 +139,12 @@ public partial class MainWindow
         panel.FinishRequested += FinishTask;
         panel.PlanModeOffRequested += LeavePlanMode;
         panel.OpenFileRequested += ShowFile;
-        // Voice in the Studio: the goal and the composer take dictation as the chat's box does.
+        // Voice in the Studio: the goal and the composer take dictation.
         panel.VoiceStarted += StartPushToTalk;
         panel.VoiceStopped += () => _ = StopPushToTalkAsync();
         panel.VoiceSendRequested += _voice.SendWhenTranscribed;
         panel.ShowVoice(false, _voice.CanStartListening);
-        panel.NewTaskRequested += () => _ = OpenNewTaskCardAsync();
+        panel.NewTaskRequested += OpenNewTaskCard;
         panel.TaskSelected += OpenAgentTask;
         panel.OwnRunRequested += ShowOwnRun;
         panel.LimitRefreshRequested += provider => _ = RefreshLimitsAsync(provider);
@@ -331,8 +291,6 @@ public partial class MainWindow
 
     private async Task StartNewTaskAsync(AgentPlan plan, InputSnapshot snapshot, LinkProject project)
     {
-        // The input went to the agent: like a sent message, it leaves the prompt.
-        if (PromptBox.Text.Trim() == snapshot.Text) ClearSentInput(PromptBox.Text);
         var agent = _settings.Current.Agent;
         // A plan is made on the strongest model and carried out with the card's, in the same session.
         var planSetup = (plan.Model, plan.Effort);
@@ -403,23 +361,55 @@ public partial class MainWindow
         }
 
         work.Record.Add(AgentEntryKind.You, text + ImagesNote(images));
+        var prompt = text;
         if (work.HarnessNotes is { } notes)
         {
             work.HarnessNotes = null;
-            text = HarnessLint.Heard(notes, text);
+            prompt = HarnessLint.Heard(notes, text);
         }
 
         if (work.EarlierSession is { } earlier)
         {
             work.Origin = earlier with { ResumeSessionId = null };
-            _ = StartAgentAsync(work, earlier with { Prompt = text, Images = images }, null, phase: phase);
+            _ = StartAgentAsync(work, WithRolesFor(work, earlier with { Prompt = prompt, Images = images }, text), null, phase: phase);
             return;
         }
 
-        if (work.LastRun is { } run && WordsAfter(work, run, text) is { } task)
+        if (work.LastRun is { } run && WordsAfter(work, run, prompt) is { } task)
         {
-            _ = StartAgentAsync(work, task with { Images = images }, run, phase: phase);
+            _ = StartAgentAsync(work, WithRolesFor(work, task with { Images = images }, text), run, phase: phase);
         }
+    }
+
+    /// <summary>
+    /// The run that takes <paramref name="words"/> (the user's, or a check's findings, or night mode's next step), as all
+    /// the task's specialists, with those the words call for that it lacks (<see cref="JoinRoles"/>). A session that goes
+    /// on is told their text with these words, once; a new one is told all the task's roles by its rules.
+    /// </summary>
+    private static AgentTask WithRolesFor(TaskWork work, AgentTask task, string words)
+    {
+        var told = JoinRoles(work.Record, words);
+        return task with
+        {
+            RoleIds = [.. work.Record.RoleIds],
+            Prompt = told.Length > 0 && task.ResumeSessionId is not null ? $"{task.Prompt}\n\n{told}" : task.Prompt
+        };
+    }
+
+    /// <summary>
+    /// The specialists the words call for join the task after those it has, whose lead and its effort stay, and the
+    /// history says so: a task takes a role in when its work comes to it, rather than carrying every role from the start.
+    /// Returns what a session that goes on is told of them; empty when none joins.
+    /// </summary>
+    private static string JoinRoles(AgentTaskRecord record, string words)
+    {
+        var roles = ProjectRoles.In(record.Workspace);
+        var joined = ProjectRoles.Joining(words, record.RoleIds, roles);
+        if (joined.Count == 0) return string.Empty;
+        var lead = ProjectRoles.Of(record.RoleIds, roles).FirstOrDefault();
+        record.RoleIds = [.. record.RoleIds, .. joined.Select(role => role.Id)];
+        record.Add(AgentEntryKind.Note, $"{string.Join(" + ", joined.Select(role => role.Name))} joined: the words call for {(joined.Count == 1 ? "this role" : "these roles")}");
+        return ProjectRoles.JoinText(joined, lead, record.Workspace);
     }
 
     /// <summary>
@@ -555,8 +545,7 @@ public partial class MainWindow
         _works.Remove(work);
         _open = null;
         _shown = null;
-        UpdateStudioTab();
-        UpdateRouteButton();
+        UpdateProjectTabs();
         ShowTaskList();
         RefreshStudio();
         AgentStatus("Task finished: it stays in the list of tasks");
@@ -573,7 +562,6 @@ public partial class MainWindow
             OpenWork(held);
             ShowTaskInPanel();
             _ = ShowChangesAsync(held.Record);
-            UpdateRouteButton();
             return;
         }
 
@@ -587,10 +575,9 @@ public partial class MainWindow
         OpenWork(work);
         ShowTaskInPanel();
         _ = ShowChangesAsync(record);
-        UpdateRouteButton();
         AgentStatus(work.EarlierSession is null
             ? "This task has no session to go on with"
-            : $"Your words go on with the task: in its thread, or with Enter on the Agent route");
+            : "Your words go on with the task in its thread");
     }
 
     /// <summary>
@@ -693,8 +680,11 @@ public partial class MainWindow
         // A session that goes on keeps its tasks; the parser follows the agent's TaskUpdate by their numbers.
         if (task.ResumeSessionId is not null && record.LastRun?.Provider == task.Provider) task = task with { Plan = record.Plan };
         var turn = new ThreadTurn($"{provider.Name} · {SetupWords(task.Provider, task.Model, task.Effort, task.EffortReason, unknown: ".")}", "Starting…",
-            (Brush)FindResource("AccentBrush"), []) { StepsOpen = true };
+            (Brush)FindResource("AccentBrush"), []) { StepsOpen = true, Folder = task.Workspace };
         var live = new LiveRun(task, turn, _limits.For(task.Provider));
+        // A run well past the agent's usual length here is asked about; night mode has no one to ask, a judge stops by itself.
+        live.Usual = task.NoStop || task.Judge ? null : RunLength.Usual(_projects.ReadAgentTasks(work.Project), task.Provider);
+        live.AskAt = live.Usual ?? 0;
         // A session taken up again holds what its last run left, the kit's files it read among them, and the model's
         // window stays until a run says otherwise.
         if (record.LastRun is { } last && last.Provider == task.Provider)
@@ -726,8 +716,7 @@ public partial class MainWindow
         _cues.Play(SoundCue.Sent);
         SayAgent($"{ShortName(task.Provider)} начал работу.", $"{ShortName(task.Provider)} started.");
         AgentStatus(work, $"{provider.Name} is working · its thread is in the Studio");
-        UpdateStudioTab();
-        UpdateRouteButton();
+        UpdateProjectTabs();
         RefreshTaskList();
         var progress = new Progress<AgentEvent>(agentEvent =>
         {
@@ -759,10 +748,12 @@ public partial class MainWindow
             ReportState();
         }
 
+        // The question whether the run goes on is over with it.
+        if (live.LongCard is not null && ReferenceEquals(work.Limit, live.LongCard)) SetLimitCard(work, null, []);
+
         if (ended is not null) ShowAgentRun(work, live, ended);
         else if (failure is not null) ShowAgentFailure(work, provider, failure);
-        UpdateStudioTab();
-        UpdateRouteButton();
+        UpdateProjectTabs();
         RefreshTaskList();
         RefreshStudio();
 
@@ -780,7 +771,7 @@ public partial class MainWindow
             var after = JudgedOther(work, ended) ? work.LastRun : ended;
             if (after is not null && WordsAfter(work, after, AgentCoordinator.Interrupted(words)) is { } next)
             {
-                _ = StartAgentAsync(work, next with { Images = images }, after, phase: EffortPhase.Steer);
+                _ = StartAgentAsync(work, WithRolesFor(work, next with { Images = images }, words), after, phase: EffortPhase.Steer);
             }
             else
             {
@@ -796,7 +787,7 @@ public partial class MainWindow
             var after = JudgedOther(work, ended) ? work.LastRun : ended;
             if (after is not null && WordsAfter(work, after, later) is { } next)
             {
-                _ = StartAgentAsync(work, next with { Images = images }, after, phase: EffortPhase.Reply);
+                _ = StartAgentAsync(work, WithRolesFor(work, next with { Images = images }, later), after, phase: EffortPhase.Reply);
             }
         }
 
@@ -900,12 +891,7 @@ public partial class MainWindow
         // A question is asked by a run that ended well; one cut short asks nothing.
         work.Question = !stopped && result.Succeeded && !checkFailed ? question : null;
         var text = checkFailed ? CheckReport(task, run.Check!) + (said.Length > 0 ? "\n\n" + said : string.Empty) : said;
-        work.AfterRun = new[]
-        {
-            new PanelAction("Discuss in chat", "The result, the changed files and their diff go with your next question to ChatGPT",
-                () => _ = DiscussInChatAsync(work)),
-            UndoAction(work, run)
-        }.OfType<PanelAction>().ToArray();
+        work.AfterRun = UndoAction(work, run) is { } undo ? [undo] : [];
 
         var turn = live.Turn;
         turn.Current = string.Empty;
@@ -949,8 +935,6 @@ public partial class MainWindow
         }
 
         if (limitReached) OfferLimitReached(work, task.Provider);
-        // The open task's result goes to the chat by itself; another's would take the place of the one the user reads.
-        if (work == _open) ShowResultInChat(work, run, diff: null);
 
         var summary = text.Length > 0 ? text : ending;
         var name = ShortName(task.Provider);
@@ -1056,7 +1040,7 @@ public partial class MainWindow
         // No session began: words here would go to an older run.
         if (Shows(work)) _agentPanel!.ShowReply(false, $"{provider.Name} could not start: try again, or hand the task to the other agent.");
         _cues.Play(SoundCue.Error);
-        if (!_sending) SetError(work == _open ? exception.Message : $"«{Shorten(work.Record.Goal, 40)}»: {exception.Message}");
+        SetError(work == _open ? exception.Message : $"«{Shorten(work.Record.Goal, 40)}»: {exception.Message}");
     }
 
     /// <summary>
@@ -1166,7 +1150,7 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The ⋯ menu: what the last run allows (chat, undo), compacting and the export. While its
+    /// The ⋯ menu: what the last run allows (undo), compacting and the export. While its
     /// run waits for its folder, nothing that starts another.
     /// </summary>
     private IReadOnlyList<PanelAction> MoreActions(TaskWork work)
@@ -1180,7 +1164,7 @@ public partial class MainWindow
         }
 
         actions.Add(new PanelAction("Export for analysis",
-            "The task as Markdown, its thread with every run's numbers, steps and answer: copied to paste into ChatGPT in the browser, and saved as a file to attach",
+            "The task as Markdown, its thread with every run's numbers, steps and answer: copied to paste into a chat in the browser, and saved as a file to attach",
             () => ExportTask(work)));
         return actions;
     }
@@ -1208,7 +1192,7 @@ public partial class MainWindow
         try
         {
             Clipboard.SetText(text);
-            AgentStatus($"The task is copied as Markdown ({text.Length / 1024 + 1} KB) to paste into ChatGPT, and saved to {file}");
+            AgentStatus($"The task is copied as Markdown ({text.Length / 1024 + 1} KB) to paste into a chat, and saved to {file}");
         }
         catch (System.Runtime.InteropServices.ExternalException)
         {
@@ -1342,39 +1326,6 @@ public partial class MainWindow
             id => id is null ? "General" : roles.FirstOrDefault(role => string.Equals(role.Id, id, StringComparison.OrdinalIgnoreCase))?.Name ?? id);
         _stats = (project.Id, rows, Reflection.Lines(tasks, [.. ProjectSkills.In(workspace).Select(skill => skill.Name)], DateTimeOffset.Now));
         return rows;
-    }
-
-    /// <summary>
-    /// The Studio tab's dot and tooltip: who works and how the task stands, the open task's or else the one at work, Link's
-    /// own answer while it is written, and how many more runs are at work.
-    /// </summary>
-    private void UpdateStudioTab()
-    {
-        UpdateProjectTabs();
-        var work = TabWork;
-        var own = _own?.Live;
-        if (work is null && own is null)
-        {
-            TaskTabDot.Visibility = Visibility.Collapsed;
-            StudioTabButton.ToolTip = "Studio: the agents' tasks, their threads, the Harness and the Spend (Ctrl+2)";
-            return;
-        }
-
-        // The task's run, else Link's own answer while the task rests.
-        var live = work?.Run ?? own;
-        var provider = live?.Task.Provider ?? work?.Record.LastRun?.Provider ?? StartProvider;
-        var elapsed = live?.Clock.Elapsed ?? TimeSpan.Zero;
-        var (words, dot) = live is not null
-            ? ($"· {(live == own ? "map " : string.Empty)}{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}", (Brush)FindResource("BusyOrbBrush"))
-            : Standing(work!.Record);
-        var more = _works.Count(other => other.Run is not null && other.Run != live) + (own is not null && own != live ? 1 : 0);
-        var subject = live is not null && live == own ? $"Link writes {OwnWhat(live.Task)}" : work?.Record.Goal ?? "Agent";
-        TaskTabDot.Fill = dot;
-        TaskTabDot.Visibility = Visibility.Visible;
-        StudioTabButton.ToolTip = $"{subject}\n{ShortName(provider)} {words}" +
-                                  (more > 0 ? $"\n{Plural(more, "more run")} at work" : string.Empty) +
-                                  (_limits.Describe(provider) is { Length: > 0 } limits ? $"\nUsage: {limits}" : string.Empty) +
-                                  "\nStudio: the tasks and their threads (Ctrl+2)";
     }
 
     private static string StatusWords(AgentTaskStatus status) => status switch
@@ -1517,74 +1468,6 @@ public partial class MainWindow
         return answer.Task;
     }
 
-    /// <summary>
-    /// The task's result goes back into the discussion: a chip for the next Chat question, which × removes. After each
-    /// run of the open task it comes by itself, without the diff; Discuss in chat adds the diff and turns the card to ChatGPT.
-    /// </summary>
-    private void ShowResultInChat(TaskWork work, AgentRun run, string? diff)
-    {
-        var record = work.Record;
-        var files = record.ChangedFiles.Select(file => "- " + file).ToArray();
-        var text = new StringBuilder($"Task: {record.Goal}\nOutcome: {StatusWords(record.Status)}")
-            .Append(record.LastRun is { } last ? $" ({AgentName(last.Provider)}, {last.Outcome.ToLowerInvariant()})" : string.Empty)
-            .Append(files.Length > 0 ? "\n\nChanged files:\n" + string.Join('\n', files) : "\n\nNo files changed.");
-        if (record.LastCheck is { } check) text.Append("\n\nCheck:\n").Append(check);
-        if (LocalPages.Split(AgentNext.Split(AgentQuestion.Split(run.Result.Summary).Text).Text).Text.Trim() is { Length: > 0 } words) text.Append("\n\nThe agent's last words:\n").Append(Shorten(words, 1500));
-        if (diff is not null) text.Append("\n\nThe diff:\n```diff\n").Append(diff).Append("\n```");
-        foreach (var old in _context.Where(item => item.Type == ContextItemType.AgentResult).ToArray()) _context.Remove(old);
-        AddContext(new ContextItem
-        {
-            Type = ContextItemType.AgentResult,
-            Label = diff is null ? $"Task result · {Shorten(record.Goal, 40)}" : $"Task result with diff · {Shorten(record.Goal, 30)}",
-            Text = text.ToString()
-        });
-    }
-
-    /// <summary>Discuss in chat: the result with its diff goes with the next question to ChatGPT, the card turned there.</summary>
-    private async Task DiscussInChatAsync(TaskWork work)
-    {
-        if (work.LastRun is not { } run) return;
-        var diff = await _agents.Changes.DiffAsync(run.Before, run.Changes, stat: false, DiffForChat, CancellationToken.None)
-                   ?? await _agents.Changes.DiffAsync(run.Before, run.Changes, stat: true, DiffForChat, CancellationToken.None);
-        ShowResultInChat(work, run, diff ?? "(no diff: the workspace has no supported version control, or the files are new)");
-        if (_settings.Current.Route == RequestRoute.Agent) SetRoute(RequestRoute.Chat);
-        ShowAndActivate();
-        PromptBox.Focus();
-        SetStatus("The task's result and its diff are in the context: ask ChatGPT about them");
-    }
-
-    /// <summary>
-    /// → Agent task under an answer: a card whose brief is the part of the answer the user selected, else the answer's
-    /// link-task block, else the whole answer, with the question it answered; the snapshot's context goes along.
-    /// </summary>
-    private void ToAgent_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (_attemptOnScreen is not { } shown) return;
-        var selected = ResponseViewer.Selection?.Text.Trim() ?? string.Empty;
-        var source = selected.Length >= 20 ? selected : TaskBlocks(_responseText).LastOrDefault() ?? _responseText.Trim();
-        var brief = source.Length == 0 ? shown.Text
-            : shown.Text.Length > 0 ? $"{source}\n\nFrom the discussion of: {shown.Text}"
-            : source;
-        OpenAgentCard(shown, brief);
-    }
-
-    /// <summary>Under an attempt's answer, error or Stop: → Agent task, from its snapshot.</summary>
-    private void UpdateRedirectButtons() =>
-        RedirectPanel.Visibility = _attemptOnScreen is null ? Visibility.Collapsed : Visibility.Visible;
-
-    /// <summary>"Give to agent" on a link-task block of an answer: a card with that block as its brief.</summary>
-    private void GiveToAgent(string brief)
-    {
-        var project = _projects.ActiveProject;
-        OpenAgentCard(_attemptOnScreen ?? new InputSnapshot { ProjectId = project.Id, ProjectName = project.Name }, brief.Trim());
-    }
-
-    /// <summary>The bodies of an answer's fenced link-task blocks, the tasks ChatGPT wrote for the agent.</summary>
-    private static IEnumerable<string> TaskBlocks(string answer) =>
-        Regex.Matches(answer, @"```link-task[^\n]*\n(.*?)```", RegexOptions.Singleline | RegexOptions.IgnoreCase)
-            .Select(match => match.Groups[1].Value.Trim())
-            .Where(block => block.Length > 0);
-
     /// <summary>Why a task is not done: the check, how it ended and its last lines.</summary>
     private static string CheckReport(AgentTask task, AgentCheckResult check)
     {
@@ -1627,17 +1510,16 @@ public partial class MainWindow
         path.StartsWith(workspace, StringComparison.OrdinalIgnoreCase) ? Path.GetRelativePath(workspace, path) : path;
 
     /// <summary>
-    /// What the agent tells the status line, only while it is the chat's to spare: never over a request, its answer or
-    /// its voice. The agent's own state is in its pill and its tab.
+    /// What the agent tells the status line, never over the voice. The agent's own state is in its pill.
     /// </summary>
     private void AgentStatus(string text)
     {
-        if (!_sending && _voice.Phase == VoicePhase.Idle) SetStatus(text);
+        if (_voice.Phase == VoicePhase.Idle) SetStatus(text);
     }
 
     /// <summary>
     /// The agent's few words aloud, when replies are read aloud: that it started, finished, failed or asks. Said only
-    /// while the voice is idle and never holding it: sending, push-to-talk and the chat's answers go on as if silent.
+    /// while the voice is idle and never holding it: push-to-talk goes on as if silent.
     /// </summary>
     private void SayAgent(string russian, string english) => _voice.Announce(russian, english);
 }

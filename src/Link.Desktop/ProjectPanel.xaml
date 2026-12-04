@@ -50,7 +50,10 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="WorkspaceText" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" />
+                <Button x:Name="WorkspaceOpenButton" Margin="-6,0,0,0" Padding="6,3" HorizontalAlignment="Left" Style="{StaticResource GhostButtonStyle}"
+                        Click="WorkspaceOpen_OnClick">
+                    <TextBlock x:Name="WorkspaceText" FontSize="12" TextTrimming="CharacterEllipsis" />
+                </Button>
                 <Button x:Name="ClearWorkspaceButton" Grid.Column="1" Style="{StaticResource TinyIconButtonStyle}" Margin="4,0,0,0"
                         Click="ClearWorkspace_OnClick" ToolTip="Forget this folder">
                     <Path Width="7" Height="7" Stretch="Uniform" Data="{StaticResource CloseIconGeometry}" Stroke="{StaticResource TextBrush}"

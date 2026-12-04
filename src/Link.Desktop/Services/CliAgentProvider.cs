@@ -29,6 +29,9 @@ public abstract class CliAgentProvider : IAgentProvider
     /// <inheritdoc />
     public virtual string? Takes(string? model) => model;
 
+    /// <inheritdoc />
+    public virtual string? TakesEffort(string? effort) => effort;
+
     public virtual IReadOnlyList<AgentChoice> EffortsOf(string? model) => Efforts;
 
     public virtual (string? Model, string? Effort) OwnSetup => (null, null);
@@ -298,7 +301,7 @@ public abstract class CliAgentProvider : IAgentProvider
             .LastOrDefault(line => line.StartsWith("! ", StringComparison.Ordinal))?[2..] ?? string.Empty;
 
     /// <summary>Runs a short CLI command, such as its version, and returns what it printed; null when it failed.</summary>
-    private static async Task<string?> QuietAsync(string executable, IReadOnlyList<string> arguments,
+    protected static async Task<string?> QuietAsync(string executable, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

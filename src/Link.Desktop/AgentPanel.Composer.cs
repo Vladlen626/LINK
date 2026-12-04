@@ -160,6 +160,14 @@ public partial class AgentPanel
 
     private List<string> Attached => _card is not null ? _cardAttached : _replyAttached;
 
+    /// <summary>Pictures Link took (screenshots) go with the open card or reply; false when neither is open.</summary>
+    public bool TakePictures(IReadOnlyList<string> paths)
+    {
+        if (!CanAttach) return false;
+        Attach(paths);
+        return true;
+    }
+
     private void Attach(IEnumerable<string> paths)
     {
         var attached = Attached;

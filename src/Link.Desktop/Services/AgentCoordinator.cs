@@ -112,16 +112,15 @@ public sealed class AgentCoordinator
 
     /// <summary>
     /// A snapshot as words for the agent: its text first, then its text context and its files by path; its screenshots
-    /// and pictures go apart, as images. The project note and a task's result go with a new task only: a session that
-    /// goes on has the note, and its own result is for the chat.
+    /// and pictures go apart, as images. The project note goes with a new task only: a session that goes on has it.
     /// </summary>
     public static (string Words, IReadOnlyList<string> Images) Words(InputSnapshot snapshot, bool newTask)
     {
         var words = new StringBuilder(snapshot.Text.Trim());
         var images = new List<string>();
-        foreach (var item in snapshot.Context.Append(snapshot.Screen).OfType<ContextItem>())
+        foreach (var item in snapshot.Context)
         {
-            if (!newTask && item.Type is ContextItemType.AgentResult or ContextItemType.ProjectState) continue;
+            if (!newTask && item.Type == ContextItemType.ProjectState) continue;
             if (item.FilePath is { } file && File.Exists(file))
             {
                 if (item.Type == ContextItemType.Screenshot || item.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true) images.Add(file);

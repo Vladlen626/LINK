@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media;
@@ -14,7 +13,7 @@ namespace Link.Desktop;
 // What the panel's lists and threads show, one record per row; the panels draw them and the card fills them.
 
 /// <summary>
-/// The user's words in a thread: a task's brief, a reply or a correction, a question to the chat. Long words show
+/// The user's words in a thread: a task's brief, a reply or a correction. Long words show
 /// folded to their first lines; a click shows them all and folds them again.
 /// </summary>
 public sealed class ThreadUser(string text, string time, string carried = "") : INotifyPropertyChanged
@@ -61,9 +60,6 @@ public sealed class ThreadUser(string text, string time, string carried = "") : 
 
 /// <summary>A line between the turns of a task: a hand-over, another model, a limit, the task finished.</summary>
 public sealed record ThreadNote(string Text, string Time);
-
-/// <summary>A chat's answer in its thread, cut to a glance; Show whole puts the whole of it under the thread.</summary>
-public sealed record ThreadAnswer(string Text, string Time, ProjectExchange Exchange);
 
 /// <summary>
 /// An agent's run in its task's thread: who worked and on what, its steps folded, its answer, the files it changed and
@@ -127,6 +123,9 @@ public sealed class ThreadTurn(string who, string outcome, Brush outcomeBrush, I
     }
 
     public Visibility CurrentVisibility => _current.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>The folder the run worked in: the paths its answer names from there open in Link.</summary>
+    public string? Folder { get; init; }
 
     /// <summary>The agent's answer at the end of the run.</summary>
     public string Said
@@ -508,36 +507,25 @@ public sealed record QueuedWords(string Words, string State, bool CanTakeBack)
 
 /// <summary>
 /// A jellyfish of a task's kit (<see cref="ProjectRoles.Kit"/>): a specialist in its colour, or a pack in the muted one. It
-/// is pale while Link has only given it and bright once the agent opened its role or one of its skills; its hint names
-/// what it brings, and a click opens its file.
+/// is pale while Link has only given it and bright once the agent opened its role or one of its skills; its hover card
+/// (JellyfishTipTemplate) shows what it brings, and a click opens its file.
 /// </summary>
-public sealed record Jellyfish(string Name, Brush Brush, bool Lit, string Hint, string? FilePath)
+public sealed record Jellyfish(string Name, Brush Brush, bool Lit, string Description, IReadOnlyList<string> Skills, string? FilePath)
 {
     public double Opacity => Lit ? 1 : 0.45;
 
+    public Visibility DescriptionVisibility => Description.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility SkillsVisibility => Skills.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Whether the agent has read it, and what a click does; none for General, which has no file.</summary>
+    public string State => FilePath is null ? string.Empty : Lit ? "The agent opened it · click to open" : "Given by Link, not opened yet · click to open";
+
+    public Visibility StateVisibility => FilePath is null ? Visibility.Collapsed : Visibility.Visible;
+
     /// <summary>The kit's parts as jellyfish; a pack, with no colour of its own, in <paramref name="packBrush"/>.</summary>
     public static IReadOnlyList<Jellyfish> Of(IReadOnlyList<KitPart> kit, Brush packBrush) =>
-        [.. kit.Select(part => new Jellyfish(part.Name, part.Color is null ? packBrush : RoleBrushes.Of(part.Color), part.Lit, HintOf(part), part.FilePath))];
-
-    private static string HintOf(KitPart part)
-    {
-        var hint = new StringBuilder(part.Name);
-        if (part.Description.Length > 0) hint.Append(": ").Append(part.Description);
-        if (part.Skills.Count > 0) hint.Append("\nSkills: ").AppendJoin(", ", part.Skills);
-        if (part.FilePath is not null) hint.Append(part.Lit ? "\nThe agent opened it" : "\nGiven by Link; the agent has not opened it yet").Append(" · click to open");
-        return hint.ToString();
-    }
-}
-
-/// <summary>
-/// A chat in the Chat tab's sidebar. <see cref="ConversationId"/> is null for the answers an earlier Link kept without
-/// their chat (<see cref="IsEarlier"/>) and for a new chat the next message starts. <see cref="IsCurrent"/>: Link talks
-/// in it; <see cref="IsOpen"/>: its thread is the one shown.
-/// </summary>
-public sealed record ChatRow(string Title, string Preview, string Time, string? ConversationId, bool IsCurrent, bool IsEarlier = false)
-{
-    public bool IsOpen { get; init; }
-    public Visibility CurrentVisibility => IsCurrent ? Visibility.Visible : Visibility.Collapsed;
+        [.. kit.Select(part => new Jellyfish(part.Name, part.Color is null ? packBrush : RoleBrushes.Of(part.Color), part.Lit, part.Description, part.Skills, part.FilePath))];
 }
 
 /// <summary>A usage window as a bar: "Claude · 5 h", how much of it is used, and when it resets; a click asks its agent anew.</summary>

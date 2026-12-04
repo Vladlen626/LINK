@@ -35,8 +35,9 @@ public sealed record AgentRole(
 public sealed record KitPart(string Name, string? Color, string Description, IReadOnlyList<string> Skills, string? FilePath, bool Lit);
 
 /// <summary>
-/// The specialists: nine ship beside Link.exe and are edited without a rebuild; a workspace adds its own or replaces a
-/// built-in one in <c>.agents/roles</c> by the file's name. Link picks those the brief calls for (<see cref="Pick"/>),
+/// The specialists: eight of a game team ship beside Link.exe, are edited without a rebuild and go with a game's
+/// workspace (see <see cref="In"/>); a workspace adds its own or replaces a built-in one in <c>.agents/roles</c> by the
+/// file's name. Link picks those the brief calls for (<see cref="Pick"/>),
 /// the skills that go with them, and tells them to the agent in the new session, where they follow their rules; there
 /// is no choice of role by hand. <see cref="Kit"/> is what the user sees of it.
 /// </summary>
@@ -54,6 +55,9 @@ public static partial class ProjectRoles
 
     // So many specialists work on one task together: more would bury each one's text under the others'.
     private const int MostRoles = 3;
+
+    /// <summary>The line after the roles: the task's goal outranks a role's duties.</summary>
+    public const string GoalFirst = "A role is how you work, not what you are asked: where its duties would keep you from what the task asks (a fix, a change), do what the task asks.";
 
     // So many skills go to one task: more is a reading list, not a pick.
     private const int MostSkills = 4;
@@ -86,13 +90,19 @@ public static partial class ProjectRoles
     /// <summary>
     /// The built-in roles with what the workspace's tool packs add to them (<see cref="WithPack"/>), then the workspace's;
     /// a workspace file of the same name as a built-in one replaces it. By name. A file that cannot be read, or has no
-    /// name, is not a role.
+    /// name, is not a role. The built-in roles are a game team's: a workspace that shows no pack (no engine or game
+    /// tool) has only its own, as their words ("button", "optimise", "model") would misfire on other work.
     /// </summary>
     public static IReadOnlyList<AgentRole> In(string? workspace)
     {
         var roles = new Dictionary<string, AgentRole>(StringComparer.OrdinalIgnoreCase);
-        foreach (var role in ReadFolder(BuiltInFolder)) roles[role.Id] = role;
-        foreach (var pack in ToolPacks.For(workspace))
+        var packs = ToolPacks.For(workspace);
+        if (packs.Count > 0)
+        {
+            foreach (var role in BuiltIn()) roles[role.Id] = role;
+        }
+
+        foreach (var pack in packs)
         {
             foreach (var role in roles.Values.ToArray()) roles[role.Id] = WithPack(role, pack);
         }
@@ -100,6 +110,10 @@ public static partial class ProjectRoles
         foreach (var role in workspace is null ? [] : ReadFolder(FolderIn(workspace))) roles[role.Id] = role;
         return [.. roles.Values.OrderBy(role => role.Name, StringComparer.OrdinalIgnoreCase).ThenBy(role => role.Id, StringComparer.OrdinalIgnoreCase)];
     }
+
+    /// <summary>The roles that ship beside Link.exe, as their files have them, whatever the workspace.</summary>
+    public static IReadOnlyList<AgentRole> BuiltIn() =>
+        [.. ReadFolder(BuiltInFolder).OrderBy(role => role.Name, StringComparer.OrdinalIgnoreCase).ThenBy(role => role.Id, StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The role of that file name, or of the name it had; null for General and for a role whose file is gone.</summary>
     public static AgentRole? Find(string? id, string? workspace) => id is null ? null : Resolve(id, In(workspace));
@@ -175,6 +189,23 @@ public static partial class ProjectRoles
     public static IReadOnlyList<AgentRole> Pick(string brief, IReadOnlyList<AgentRole> roles) => [.. SuggestAll(brief, roles).Take(MostRoles)];
 
     /// <summary>
+    /// The specialists later words of a task call for that it does not have yet (<paramref name="has"/>), at most three,
+    /// in the order of the words: a task that turns from its code to its model takes the 3D Artist in then, rather than
+    /// carrying every specialist in its context from the start.
+    /// </summary>
+    public static IReadOnlyList<AgentRole> Joining(string words, IReadOnlyList<string> has, IReadOnlyList<AgentRole> roles)
+    {
+        var had = Of(has, roles);
+        return [.. SuggestAll(words, roles).Where(role => !had.Contains(role)).Take(MostRoles)];
+    }
+
+    /// <summary>
+    /// The task's specialists a new session is told (Compact, a hand-off): the last three that joined, in their order. Those
+    /// the task took in long ago are the ones its work has left; a session that goes on keeps all it was told.
+    /// </summary>
+    public static IReadOnlyList<string> Current(IReadOnlyList<string> roleIds) => [.. roleIds.Skip(Math.Max(0, roleIds.Count - MostRoles))];
+
+    /// <summary>
     /// The skills for a task, at most four: the roles' own (<see cref="OwnSkills"/>), the first of each role, then the
     /// second of each and so on, so that the lead does not take them all; then those that go with the brief or the roles
     /// by two words or more. A skill goes with the brief when a word of its name or description (the first letters of it)
@@ -218,7 +249,7 @@ public static partial class ProjectRoles
 
     /// <summary>
     /// What a new session is told after the rules: the role's text under "Your role" (several roles each under its
-    /// name, the lead first), and the skills (their names) that the workspace has as a line of files to read first.
+    /// name, the lead first) with <see cref="GoalFirst"/> after it, and the skills (their names) that the workspace has as a line of files to read first.
     /// Empty when there is neither.
     /// </summary>
     public static string SessionText(IReadOnlyList<AgentRole> roles, IReadOnlyList<string> skills, string workspace)
@@ -232,14 +263,41 @@ public static partial class ProjectRoles
             foreach (var role in roles) text.Append("\n\n### ").Append(role.Name).Append('\n').Append(role.Body.TrimEnd());
         }
 
-        var all = skills.Count == 0 ? [] : ProjectSkills.In(workspace);
+        // Roles are picked by the brief's words, which can mislead: a role that does not fix or implement must not
+        // turn a fix into a report.
+        if (roles.Count > 0) text.Append("\n\n").Append(GoalFirst);
+
+        AppendReadFirst(text, skills, skills.Count == 0 ? [] : ProjectSkills.In(workspace), workspace);
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// What a session that goes on is told, once, with the words that call <paramref name="joined"/> in: their text under
+    /// their names, that <paramref name="lead"/> (the task's lead so far; none: the first of them) leads, <see cref="GoalFirst"/>, and the
+    /// skills of their own that the workspace has as files to read first. Empty when none joins.
+    /// </summary>
+    public static string JoinText(IReadOnlyList<AgentRole> joined, AgentRole? lead, string workspace)
+    {
+        if (joined.Count == 0) return string.Empty;
+        var text = new StringBuilder("## Joining your roles: ").AppendJoin(", ", joined.Select(role => role.Name))
+            .Append("\nThe latest words call for ").Append(joined.Count == 1 ? "this role" : "these roles")
+            .Append(" as well: each part of the work by the role it belongs to; where they differ, ").Append((lead ?? joined[0]).Name).Append(" leads.");
+        foreach (var role in joined) text.Append("\n\n### ").Append(role.Name).Append('\n').Append(role.Body.TrimEnd());
+        text.Append("\n\n").Append(GoalFirst);
+        var all = ProjectSkills.In(workspace);
+        AppendReadFirst(text, [.. joined.SelectMany(role => OwnSkills(role, all)).Distinct(StringComparer.OrdinalIgnoreCase)], all, workspace);
+        return text.ToString();
+    }
+
+    /// <summary>The skills (their names) that the workspace has (<paramref name="all"/>), as a line of files to read first.</summary>
+    private static void AppendReadFirst(StringBuilder text, IReadOnlyList<string> skills, IReadOnlyList<ProjectSkill> all, string workspace)
+    {
         var files = skills
             .Select(name => all.FirstOrDefault(skill => string.Equals(skill.Name, name, StringComparison.OrdinalIgnoreCase)))
             .OfType<ProjectSkill>()
             .Select(skill => ProjectSkills.PathFor(workspace, skill))
             .ToArray();
         if (files.Length > 0) text.Append(text.Length > 0 ? "\n\n" : string.Empty).Append("Read first: ").AppendJoin(", ", files);
-        return text.ToString();
     }
 
     /// <summary>

@@ -17,14 +17,11 @@ public sealed class GeminiTtsProvider : ITextToSpeechProvider
     public const string Model = "gemini-3.8-flash-lite-tts";
     private const int SampleRate = 24000;
     private static readonly Uri Endpoint = new("https://generativelanguage.googleapis.com/v1beta/interactions");
-    private static readonly Uri Host = new("https://generativelanguage.googleapis.com/");
-    private static readonly TimeSpan WarmInterval = TimeSpan.FromSeconds(50);
     private readonly ApiKeyStore _keys;
     private readonly HttpClient _http;
     // Speech usually starts within a second; a request that stays silent this long has hung.
     private readonly TimeSpan _firstAudioTimeout = TimeSpan.FromSeconds(6);
     private readonly TimeSpan _stallTimeout = TimeSpan.FromSeconds(5);
-    private long _warmedAt;
 
     public GeminiTtsProvider(ApiKeyStore keys)
         : this(keys, new SocketsHttpHandler
@@ -66,30 +63,6 @@ public sealed class GeminiTtsProvider : ITextToSpeechProvider
     /// 2 s held back ride out a phrase of about 7 s at that pace.
     /// </summary>
     public TimeSpan Prebuffer => TimeSpan.FromSeconds(2);
-
-    /// <summary>
-    /// Opens the connection ahead of the first request, which saves its TLS handshake. The warm-up carries no key
-    /// and no text: the host answers it with a plain error.
-    /// </summary>
-    public void Prepare(SpeechOptions options)
-    {
-        if (!_keys.HasKey) return;
-        var now = Environment.TickCount64;
-        if (now - Interlocked.Read(ref _warmedAt) < WarmInterval.TotalMilliseconds) return;
-        Interlocked.Exchange(ref _warmedAt, now);
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                using var request = new HttpRequestMessage(HttpMethod.Head, Host);
-                using var response = await _http.SendAsync(request);
-            }
-            catch (Exception)
-            {
-                // Only a warm-up: the request itself reports what is wrong.
-            }
-        });
-    }
 
     public async Task SynthesizeAsync(
         string text, SpeechOptions options, Action<PcmAudio> audio, CancellationToken cancellationToken)

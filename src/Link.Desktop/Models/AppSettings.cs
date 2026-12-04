@@ -2,7 +2,7 @@ namespace Link.Desktop.Models;
 
 public sealed class AppSettings
 {
-    // Answers are read a little quicker than a voice's normal pace.
+    // Announcements are said a little quicker than a voice's normal pace.
     private const double DefaultVoiceReplySpeed = 1.2;
     // Described as warm: the easiest to listen to all day. Any prebuilt voice speaks Russian.
     private const string DefaultGeminiVoice = "Sulafat";
@@ -16,16 +16,13 @@ public sealed class AppSettings
     /// <summary>Show the words in the prompt while push-to-talk is held; the final transcript replaces them.</summary>
     public bool LiveTranscription { get; set; } = true;
 
-    /// <summary>Read the answer to a dictated prompt aloud.</summary>
+    /// <summary>Link says aloud when its agents start or finish.</summary>
     public bool VoiceReplies { get; set; } = true;
 
-    /// <summary>With <see cref="VoiceReplies"/>, answers to typed prompts are read aloud too.</summary>
-    public bool ReadTypedAnswers { get; set; }
-
-    /// <summary>The voice that reads answers first; the ones after it in Auto's order stand in when it cannot.</summary>
+    /// <summary>The voice that speaks first; the ones after it in Auto's order stand in when it cannot.</summary>
     public TtsProvider VoiceReplyProvider { get; set; } = TtsProvider.Auto;
 
-    /// <summary>A Gemini prebuilt voice, kept between answers so that Link always sounds the same.</summary>
+    /// <summary>A Gemini prebuilt voice, kept from one announcement to the next so that Link always sounds the same.</summary>
     public string GeminiVoice { get; set; } = DefaultGeminiVoice;
 
     /// <summary>The speaker of the local voice model.</summary>
@@ -33,17 +30,11 @@ public sealed class AppSettings
 
     public double VoiceReplySpeed { get; set; } = DefaultVoiceReplySpeed;
 
-    /// <summary>Short sounds for listening, sent, an answer ready, a question for the user and an error.</summary>
+    /// <summary>Short sounds for listening, a task sent, a task done, a question for the user and an error.</summary>
     public bool SoundCues { get; set; } = true;
 
-    /// <summary>Where Send sends: to ChatGPT, or to the project's agent through its task card.</summary>
-    public RequestRoute Route { get; set; } = RequestRoute.Chat;
     public int ScreenshotHistorySize { get; set; } = 5;
     public bool LaunchWithWindows { get; set; }
-
-    /// <summary>Keeps the last request, with its prompt, file paths and window title, in last-request.json.</summary>
-    public bool Diagnostics { get; set; }
-    public bool AutoCaptureActiveWindowOnSend { get; set; }
 
     /// <summary>A short outline around a window Link has just captured, so that the user sees which window went.</summary>
     public bool OutlineCapturedWindow { get; set; } = true;
@@ -79,8 +70,6 @@ public sealed class AppSettings
         SchemaVersion = 11;
         if (!Enum.IsDefined(Theme)) Theme = AppTheme.System;
         ScreenshotHistorySize = Math.Clamp(ScreenshotHistorySize, 1, 20);
-        // 1, "only my text", is gone with the other values a newer Link may save.
-        if (!Enum.IsDefined(Route)) Route = RequestRoute.Chat;
         if (string.IsNullOrWhiteSpace(MicrophoneDeviceId))
         {
             MicrophoneDeviceId = null;
@@ -121,7 +110,6 @@ public sealed class StudioSettings
     public double Width { get; set; } = DefaultWidth;
     public double Height { get; set; } = DefaultHeight;
     public bool Maximized { get; set; }
-    public StudioTab Tab { get; set; } = StudioTab.Chat;
     public bool InspectorOpen { get; set; } = true;
     public bool SidebarOpen { get; set; } = true;
 
@@ -147,18 +135,10 @@ public sealed class StudioSettings
         Width = double.IsFinite(Width) && Width > 0 ? Math.Clamp(Width, MinWidth, MaxWidth) : DefaultWidth;
         Height = double.IsFinite(Height) && Height > 0 ? Math.Clamp(Height, MinHeight, MaxHeight) : DefaultHeight;
         SpendDays = SpendDays <= 0 ? DefaultSpendDays : Math.Clamp(SpendDays, 7, Services.UsageHistory.KeptDays);
-        if (!Enum.IsDefined(Tab)) Tab = StudioTab.Chat;
         if (!Enum.IsDefined(Side)) Side = StudioSide.Harness;
     }
 
     private static bool IsPlace(double value) => double.IsFinite(value) && Math.Abs(value) <= FarthestPlace;
-}
-
-/// <summary>The Link window's tabs: the chats with ChatGPT, and the Studio of the agents' tasks.</summary>
-public enum StudioTab
-{
-    Chat,
-    Studio
 }
 
 /// <summary>

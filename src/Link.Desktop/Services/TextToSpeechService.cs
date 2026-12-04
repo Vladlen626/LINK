@@ -82,19 +82,6 @@ public sealed class TextToSpeechService : ITextToSpeech
         return part.Done.Task;
     }
 
-    public void Prepare(SpeechOptions options)
-    {
-        if (Chain(options.Provider).FirstOrDefault(CanSpeak) is not { } provider) return;
-        try
-        {
-            provider.Prepare(options);
-        }
-        catch (Exception exception)
-        {
-            _log($"[TTS] prepare failed: {provider.Name} — {exception.Message}");
-        }
-    }
-
     public void Stop() => Silence(null);
 
     public void Dispose()

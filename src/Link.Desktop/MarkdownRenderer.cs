@@ -12,11 +12,12 @@ using System.Windows.Media.Imaging;
 namespace Link.Desktop;
 
 /// <summary>
-/// Markdown as document blocks, for ChatGPT's answer and the agents' answers: headings, rules, tables, quotes, lists,
-/// code, bold, inline code and web links. Each block comes with its source, so that a streaming answer keeps the blocks
+/// Markdown as document blocks, for the agents' answers: headings, rules, tables, quotes, lists,
+/// code, bold, inline code and links. Each block comes with its source, so that a streaming answer keeps the blocks
 /// that did not change. The brushes are those <paramref name="resources"/> finds, so the theme of its window holds.
+/// A file or folder named in inline code or a link becomes a link; a relative one starts from <paramref name="folder"/>.
 /// </summary>
-public sealed class MarkdownRenderer(FrameworkElement resources, Action<Uri> openLink)
+public sealed class MarkdownRenderer(FrameworkElement resources, Action<Uri> openLink, string? folder = null)
 {
     /// <summary>
     /// Gives each block of <paramref name="text"/> to <paramref name="add"/>, in order, with its source and a way to build
@@ -313,9 +314,9 @@ public sealed class MarkdownRenderer(FrameworkElement resources, Action<Uri> ope
             var end = text.IndexOf('`', index + 1);
             if (end < 0) return false;
             next = end + 1;
-            if (LocalFile(text[(index + 1)..end]) is { } file)
+            if (LocalFile(text[(index + 1)..end], folder) is { } file)
             {
-                inline = FileLink(text[(index + 1)..end], file);
+                inline = FileLink(new Run(text[(index + 1)..end]) { FontFamily = Mono, FontSize = 12.5 }, file);
                 return true;
             }
 
@@ -344,11 +345,18 @@ public sealed class MarkdownRenderer(FrameworkElement resources, Action<Uri> ope
             var labelEnd = text.IndexOf(']', index + 1);
             if (labelEnd < 0 || labelEnd + 1 >= text.Length || text[labelEnd + 1] != '(') return false;
             var targetEnd = text.IndexOf(')', labelEnd + 2);
-            if (targetEnd < 0 ||
-                !Uri.TryCreate(text[(labelEnd + 2)..targetEnd], UriKind.Absolute, out var uri) ||
-                uri.Scheme is not ("http" or "https"))
+            if (targetEnd < 0) return false;
+            var target = text[(labelEnd + 2)..targetEnd];
+            Uri.TryCreate(target, UriKind.Absolute, out var uri);
+            if (uri?.Scheme is not ("http" or "https"))
             {
-                return false;
+                // [the map](docs/map.md): a file or folder of the task, shown in Link.
+                if (LocalFile(uri is { IsFile: true } ? uri.LocalPath : Uri.UnescapeDataString(target), folder) is not { } file) return false;
+                var label = new Span();
+                AddInlineContent(label.Inlines, text[(index + 1)..labelEnd]);
+                inline = FileLink(label, file);
+                next = targetEnd + 1;
+                return true;
             }
 
             var link = new Hyperlink
@@ -372,14 +380,25 @@ public sealed class MarkdownRenderer(FrameworkElement resources, Action<Uri> ope
     }
 
     private static readonly string[] Pictures = [".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"];
+    private static readonly Regex LineSuffix = new(@"(?<=\S):\d+(:\d+)?$");
 
-    /// <summary>An existing file an inline code span names by its full path (%TEMP% and the like expanded); null otherwise.</summary>
-    internal static string? LocalFile(string code)
+    /// <summary>
+    /// An existing file or folder the text names: by its full path (%TEMP% and the like expanded), or from
+    /// <paramref name="folder"/>; "index.html:42" names the file. Null otherwise.
+    /// </summary>
+    internal static string? LocalFile(string code, string? folder = null)
     {
         var path = Environment.ExpandEnvironmentVariables(code.Trim());
+        if (LineSuffix.Match(path) is { Success: true } line) path = path[..line.Index];
         try
         {
-            return Path.IsPathFullyQualified(path) && File.Exists(path) ? Path.GetFullPath(path) : null;
+            if (!Path.IsPathFullyQualified(path))
+            {
+                if (folder is null || path.Length == 0) return null;
+                path = Path.Combine(folder, path);
+            }
+
+            return File.Exists(path) || Directory.Exists(path) ? Path.GetFullPath(path) : null;
         }
         catch (ArgumentException)
         {
@@ -389,11 +408,11 @@ public sealed class MarkdownRenderer(FrameworkElement resources, Action<Uri> ope
 
     internal static bool IsPicture(string path) => Pictures.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>A file the answer names opens with its app on a click; a picture shows below its path, so the agent's frame is seen without opening it.</summary>
-    private Inline FileLink(string text, string file)
+    /// <summary>A file or folder the answer names opens in Link's viewer on a click; a picture shows below its path, so the agent's frame is seen without opening it.</summary>
+    private Inline FileLink(Inline text, string file)
     {
         var uri = new Uri(file);
-        var link = new Hyperlink(new Run(text) { FontFamily = Mono, FontSize = 12.5 })
+        var link = new Hyperlink(text)
         {
             NavigateUri = uri,
             Foreground = Brush("LinkTextBrush"),
@@ -455,6 +474,14 @@ public static class MarkdownText
 
     public static void SetSource(DependencyObject element, string? value) => element.SetValue(SourceProperty, value);
 
+    /// <summary>The folder the text's relative paths start from: the task's workspace, a Markdown file's own folder.</summary>
+    public static readonly DependencyProperty FolderProperty = DependencyProperty.RegisterAttached(
+        "Folder", typeof(string), typeof(MarkdownText), new PropertyMetadata(null, OnFolderChanged));
+
+    public static string? GetFolder(DependencyObject element) => (string?)element.GetValue(FolderProperty);
+
+    public static void SetFolder(DependencyObject element, string? value) => element.SetValue(FolderProperty, value);
+
     private static void OnSourceChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
     {
         if (element is not RichTextBox box) return;
@@ -464,6 +491,17 @@ public static class MarkdownText
             box.PreviewMouseWheel += PassWheel;
         }
 
+        Show(box);
+    }
+
+    // The folder can come after the text: the paths it names become links then.
+    private static void OnFolderChanged(DependencyObject element, DependencyPropertyChangedEventArgs e)
+    {
+        if (element is RichTextBox box && GetSource(box) is not null) Show(box);
+    }
+
+    private static void Show(RichTextBox box)
+    {
         var document = new FlowDocument { PagePadding = new Thickness(0), LineHeight = 20 };
         // Bound, not copied: a box in a template can get its text before its style, and a copy kept the default black.
         foreach (var property in new[] { TextElement.FontFamilyProperty, TextElement.FontSizeProperty, TextElement.ForegroundProperty })
@@ -471,7 +509,7 @@ public static class MarkdownText
             document.SetBinding(property, new Binding(property.Name) { Source = box });
         }
 
-        new MarkdownRenderer(box, uri => Open(box, uri)).Render((string?)e.NewValue ?? string.Empty, (_, create) => document.Blocks.Add(create()));
+        new MarkdownRenderer(box, uri => Open(box, uri), GetFolder(box)).Render(GetSource(box) ?? string.Empty, (_, create) => document.Blocks.Add(create()));
         // The last block's space below would only pad the turn.
         if (document.Blocks.LastBlock is { } last) last.Margin = new Thickness(last.Margin.Left, last.Margin.Top, last.Margin.Right, 0);
         box.Document = document;

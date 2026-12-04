@@ -2,7 +2,7 @@
 ---
 name: Build / Performance
 description: Packaging, build errors, profiling and optimisation with measured numbers, project validation.
-keywords: packaging, packaged build, cook, shipping build, runuat, buildcookrun, build player, export template, profiler, profiling, optimiz, performance, fps, frame time, hitch, memory leak, unreal insights, draw call, упаковк, оптимиз, производительн, профилиров, просадк, фпс, тормоз, утечк, сборк
+keywords: packaging, packaged build, cook, shipping build, runuat, buildcookrun, build player, export template, profiler, profiling, optimiz, performance, fps, frame time, hitch, memory leak, unreal insights, draw call, упаковк, оптимиз, производительн, профилиров, просадк, фпс, тормоз, утечк
 effort: low
 color: #A3E635
 ---

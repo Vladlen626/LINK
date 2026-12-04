@@ -1,5 +1,4 @@
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Link.Desktop.Models;
@@ -9,15 +8,12 @@ namespace Link.Desktop;
 
 public partial class MainWindow
 {
-    private const string SpeakingStatus = "Speaking — Esc stops, push-to-talk interrupts";
     private readonly PromptDraft _draft = new();
 
-    // The Studio box the phrase goes into (the card's goal, a task's composer), chosen when the key is pressed; none: the chat's.
+    // The box the phrase goes into (the card's goal, a task's composer), chosen when the key is pressed.
     private TextBox? _studioBox;
 
-    private TextBox VoiceBox => _studioBox ?? PromptBox;
-
-    /// <summary>Push-to-talk pressed; during a spoken answer it silences Link and listens right away.</summary>
+    /// <summary>Push-to-talk pressed: Link stops talking and listens right away.</summary>
     public void StartPushToTalk()
     {
         if (!_voice.CanStartListening) return;
@@ -25,7 +21,12 @@ public partial class MainWindow
         try
         {
             ShowPassive();
-            ChooseVoiceBox();
+            if (ChooseVoiceBox() is null)
+            {
+                SetError("No box takes the words: open a task or the new task's card");
+                return;
+            }
+
             var usedSelectedMicrophone = _voice.StartListening();
             _cues.Play(SoundCue.Listening);
             SetStatus(!usedSelectedMicrophone
@@ -39,13 +40,14 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// On the Studio tab the words go into the box in view, the card's goal or the task's composer; over the task list there
-    /// is none, so Link turns to its chat.
+    /// The words go into the box in view, the card's goal or the task's composer; over the task list there is none, so a new
+    /// task's card opens for them.
     /// </summary>
-    private void ChooseVoiceBox()
+    private TextBox? ChooseVoiceBox()
     {
-        _studioBox = Place.Tab == StudioTab.Studio ? _agentPanel?.DictationBox : null;
-        if (Place.Tab == StudioTab.Studio && _studioBox is null) ShowTab(StudioTab.Chat);
+        if (_agentPanel?.DictationBox is null) OpenAgentCard(TakeSnapshot(_projects.ActiveProject));
+
+        return _studioBox = _agentPanel?.DictationBox;
     }
 
     public async Task StopPushToTalkAsync()
@@ -70,8 +72,8 @@ public partial class MainWindow
             return;
         }
 
+        if (_studioBox is not { } box) return;
         // The final pass replaces the live words instead of adding a second version of them.
-        var box = VoiceBox;
         ShowVoiceText(box, _draft.Commit(box.Text, transcript?.Text ?? string.Empty));
         if (transcript is null)
         {
@@ -80,13 +82,23 @@ public partial class MainWindow
         }
 
         SetStatus("Voice transcribed");
-        if (_studioBox is { } studio) _agentPanel?.TakeDictation(studio, transcript.SendRequested);
-        else if (transcript.SendRequested) await SendAsync();
+        _agentPanel?.TakeDictation(box, transcript.SendRequested);
     }
 
-    private void OnVoiceDraftChanged(string words) => ShowVoiceText(VoiceBox, _draft.Show(VoiceBox.Text, words));
+    /// <summary>The Send hotkey: silences Link, sends the words once they are written, or sends the box in view.</summary>
+    public void SendFromHotkey()
+    {
+        if (_voice.IsSpeaking) _voice.StopSpeaking();
+        else if (_voice.Phase is VoicePhase.Listening or VoicePhase.Finalizing) _voice.SendWhenTranscribed();
+        else if (_agentPanel?.DictationBox is { } box) _agentPanel.TakeDictation(box, send: true);
+    }
 
-    /// <summary>Another voice stands in for the chosen one, e.g. after Gemini's free limit; the answer is not held up.</summary>
+    private void OnVoiceDraftChanged(string words)
+    {
+        if (_studioBox is { } box) ShowVoiceText(box, _draft.Show(box.Text, words));
+    }
+
+    /// <summary>Another voice stands in for the chosen one, e.g. after Gemini's free limit.</summary>
     public void ShowVoiceNotice(string message)
     {
         if (_voice.Phase is VoicePhase.Listening or VoicePhase.Finalizing) return;
@@ -105,49 +117,23 @@ public partial class MainWindow
     /// <summary>Typing into words that are still being recognized would mix with them, so the box they go into waits.</summary>
     private void UpdatePromptReadOnly()
     {
-        var dictating = _voice.Phase is VoicePhase.Listening or VoicePhase.Finalizing;
-        PromptBox.IsReadOnly = _sending || dictating && _studioBox is null;
-        if (_studioBox is { } studio) studio.IsReadOnly = dictating;
+        if (_studioBox is { } box) box.IsReadOnly = _voice.Phase is VoicePhase.Listening or VoicePhase.Finalizing;
     }
 
     private void OnVoicePhaseChanged(VoicePhase previous)
     {
-        var phase = _voice.Phase;
-        var listening = phase == VoicePhase.Listening;
-        var speaking = phase == VoicePhase.Speaking;
+        var listening = _voice.Phase == VoicePhase.Listening;
         UpdatePromptReadOnly();
         ShellRim.BorderBrush = (Brush)FindResource(listening ? "RecordingRimBrush" : "RimLightBrush");
-        if (listening)
-        {
-            VoiceButton.Background = (Brush)FindResource("RecordingGelBrush");
-            VoiceButton.BorderBrush = (Brush)FindResource("SuccessBorderBrush");
-        }
-        else
-        {
-            VoiceButton.ClearValue(BackgroundProperty);
-            VoiceButton.ClearValue(BorderBrushProperty);
-        }
-
-        LinkGlyph.Foreground = (Brush)FindResource(listening ? "SuccessBrush" : speaking ? "AquaBrush" : "BrandBrush");
-        AnimateVoiceGlyph(start: listening || speaking);
-        // During a request push-to-talk waits for the answer, unless Link talks: then it interrupts.
-        VoiceButton.IsEnabled = _voice.CanStartListening || phase == VoicePhase.Listening;
-        _agentPanel?.ShowVoice(listening, VoiceButton.IsEnabled);
-        UpdateSendButton();
-        UpdateReadAloudButton();
-
-        if (phase == VoicePhase.Finalizing)
+        LinkGlyph.Foreground = (Brush)FindResource(listening ? "SuccessBrush" : "BrandBrush");
+        AnimateVoiceGlyph(start: listening);
+        _agentPanel?.ShowVoice(listening, _voice.CanStartListening || listening);
+        if (_voice.Phase == VoicePhase.Finalizing)
         {
             SetStatus(!_voice.IsSpeechModelReady ? "Downloading local speech model (first use)…"
                 : _voice.FinalNote is { } note ? $"Transcribing locally… · {note}"
                 : "Transcribing locally…");
-            return;
         }
-
-        // While the answer arrives the status line follows the chat; the pulsing glyph shows that Link talks.
-        if (_sending) return;
-        if (speaking) SetStatus(SpeakingStatus);
-        else if (previous == VoicePhase.Speaking && phase == VoicePhase.Idle) SetStatus(ResponseReceivedStatus());
     }
 
     private void AnimateVoiceGlyph(bool start)
@@ -172,21 +158,5 @@ public partial class MainWindow
         Timeline.SetDesiredFrameRate(pulse, 24);
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse.Clone());
-    }
-
-    private void Voice_OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton != MouseButton.Left) return;
-        StartPushToTalk();
-        if (_voice.Phase == VoicePhase.Listening) ((Button)sender).CaptureMouse();
-        e.Handled = true;
-    }
-
-    private async void Voice_OnPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton != MouseButton.Left) return;
-        ((Button)sender).ReleaseMouseCapture();
-        await StopPushToTalkAsync();
-        e.Handled = true;
     }
 }

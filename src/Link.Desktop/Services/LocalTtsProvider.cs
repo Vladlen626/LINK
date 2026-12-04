@@ -40,16 +40,6 @@ public sealed class LocalTtsProvider : ITextToSpeechProvider
     /// </summary>
     public static string VoiceName(int speaker) => speaker < 5 ? $"Female {speaker + 1}" : $"Male {speaker - 4}";
 
-    public void Prepare(SpeechOptions options)
-    {
-        if (!IsDownloaded) return;
-        lock (_lock)
-        {
-            _ = Load();
-            _unload.Change(IdleUnload, Timeout.InfiniteTimeSpan);
-        }
-    }
-
     public async Task SynthesizeAsync(
         string text, SpeechOptions options, Action<PcmAudio> audio, CancellationToken cancellationToken)
     {
@@ -76,7 +66,7 @@ public sealed class LocalTtsProvider : ITextToSpeechProvider
             // The model renders a whole text at once, so sentence by sentence the first one sounds sooner.
             await Task.Run(() =>
             {
-                foreach (var sentence in SpeechTextSanitizer.SplitSentences(text))
+                foreach (var sentence in SpeechText.SplitSentences(text))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var config = new OfflineTtsGenerationConfig

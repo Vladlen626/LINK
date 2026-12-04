@@ -8,9 +8,6 @@ public sealed class ScreenshotHistoryService
 {
     private readonly StoragePaths _paths;
     private readonly SettingsService _settings;
-    // How many holders keep each file out of pruning: the context stack and every input snapshot that has it.
-    private readonly Dictionary<string, int> _pinned = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Lock _sync = new();
 
     public ScreenshotHistoryService(StoragePaths paths, SettingsService settings)
     {
@@ -46,31 +43,20 @@ public sealed class ScreenshotHistoryService
         return path;
     }
 
-    public void Pin(string path)
+    /// <summary>
+    /// A screenshot for the agents goes where the pasted pictures are, out of the screenshots' rotation: a card may wait
+    /// across a restart and a task still reads it. Returns its new path.
+    /// </summary>
+    public string Keep(string path)
     {
-        var fullPath = Path.GetFullPath(path);
-        lock (_sync) _pinned[fullPath] = _pinned.GetValueOrDefault(fullPath) + 1;
-    }
-
-    public void Unpin(string path)
-    {
-        var fullPath = Path.GetFullPath(path);
-        lock (_sync)
-        {
-            if (!_pinned.TryGetValue(fullPath, out var holders)) return;
-            if (holders > 1) _pinned[fullPath] = holders - 1;
-            else _pinned.Remove(fullPath);
-        }
+        var kept = Path.Combine(_paths.Images, Path.GetFileName(path));
+        File.Move(path, kept);
+        return kept;
     }
 
     public void Prune(IEnumerable<string>? additionallyProtected = null)
     {
-        HashSet<string> protectedPaths;
-        lock (_sync)
-        {
-            protectedPaths = new HashSet<string>(_pinned.Keys, StringComparer.OrdinalIgnoreCase);
-        }
-
+        var protectedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (additionallyProtected is not null)
         {
             protectedPaths.UnionWith(additionallyProtected.Select(Path.GetFullPath));

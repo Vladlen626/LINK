@@ -173,7 +173,7 @@ public static partial class HarnessGuard
     }
 
     /// <summary>
-    /// Folders a task's agent never edits, whatever its access: Link's own data (the ChatGPT session among it), the agents'
+    /// Folders a task's agent never edits, whatever its access: Link's own data, the agents'
     /// own settings and hooks (the guard's among them) and the shared skill packs, which serve every project. A workspace
     /// inside one of them is that folder's own task and may.
     /// </summary>
@@ -182,7 +182,8 @@ public static partial class HarnessGuard
         (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Link"), "Link's own data"),
         (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude"), "Claude Code's own settings"),
         (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"), "Codex's own settings"),
-        (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "LinkPacks"), "the skill packs every project shares")
+        (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "LinkPacks"), "the skill packs every project shares"),
+        (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pi"), "Pi's own settings")
     ];
 
     private static string? Protected(string? file, string? workspace, string? project)

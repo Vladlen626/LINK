@@ -23,7 +23,7 @@ public partial class MainWindow
         Inspector.TeamPackExportRequested += ExportTeamPack;
         Inspector.OpenPackRequested += OpenPack;
         Inspector.PicksConfirmed += picks => _sharePicked?.Invoke(picks);
-        Inspector.SetUpRequested += () => _ = SetUpPackAsync();
+        Inspector.SetUpRequested += SetUpPack;
     }
 
     /// <summary>Share ▾ → What my agents learned: the tool packs' skills and roles beyond Link's own, ticked to go.</summary>
@@ -195,11 +195,10 @@ public partial class MainWindow
     }
 
     /// <summary>Set up for this project: the task card with the brief that fits what came in; nothing runs before Run.</summary>
-    private async Task SetUpPackAsync()
+    private void SetUpPack()
     {
         if (_setUpBrief is not { } brief) return;
-        var snapshot = await TakeSnapshotAsync(_projects.ActiveProject, brief, frame: false);
-        OpenAgentCard(snapshot, brief);
+        OpenAgentCard(TakeSnapshot(_projects.ActiveProject, brief), brief);
     }
 
     /// <summary>A team pack's roles and skills into the workspace; what it has already is replaced only if the user says so.</summary>

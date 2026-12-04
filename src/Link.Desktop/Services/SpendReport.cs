@@ -126,7 +126,7 @@ public static class SpendReport
 
     private static string RunName(AgentRunRecord run, int index) => run.Judge ? "Review" : $"Run {index + 1}";
 
-    private static string ShortName(AgentProviderKind provider) => provider == AgentProviderKind.ClaudeCode ? "Claude" : "Codex";
+    private static string ShortName(AgentProviderKind provider) => provider.ShortName();
 
     /// <summary>
     /// What stands out in a task's spend, the largest first, at most four: files read again and searching before the first

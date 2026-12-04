@@ -4,9 +4,34 @@ using Link.Desktop.Services;
 
 namespace Link.Desktop;
 
-// Subscription limits: warned before a run, reached during one, and the task going on after the reset.
+// Subscription limits: warned before a run, reached during one, and the task going on after the reset; and a run that
+// has grown longer than the agent's usual ones.
 public partial class MainWindow
 {
+    /// <summary>
+    /// The run has made more tool calls than three of four of the agent's runs in the project (<see cref="RunLength"/>):
+    /// the card asks whether it goes on, as a run that long is more often going round than nearly done, and each step
+    /// re-sends its whole session. Nothing is stopped by itself; going on asks again after as many calls once more.
+    /// </summary>
+    private void OfferLongRun(TaskWork work, LiveRun live, int usual)
+    {
+        live.AskAt = live.ToolCalls + usual;
+        var agent = AgentName(live.Task.Provider);
+        SetLimitCard(work, $"{agent} has made {live.ToolCalls} tool calls in this run: more than three of four of its runs in this project. " +
+                           "A run this long is more often going round than nearly done, and each step re-sends the whole session.",
+        [
+            new PanelAction("Stop", "The agent stops; your next words go on in the same session",
+                () =>
+                {
+                    if (work.Run == live) live.Stop.Cancel();
+                }),
+            new PanelAction("Go on", $"The agent works on; Link asks again after {Plural(usual, "more call")}", () => { })
+        ]);
+        live.LongCard = work.Limit;
+        work.Record.Add(AgentEntryKind.Note, $"{agent} ran long: {live.ToolCalls} tool calls, past three of four of its runs here");
+        AgentStatus(work, $"{agent} has run long · the Studio asks whether it goes on");
+    }
+
     /// <summary>The agent is near its usage limit while it works: the ways on are offered, nothing is done by itself.</summary>
     private void OfferLimitAhead(TaskWork work, LiveRun live)
     {
@@ -175,7 +200,6 @@ public partial class MainWindow
             _open ??= work;
         }
 
-        UpdateStudioTab();
-        UpdateRouteButton();
+        UpdateProjectTabs();
     }
 }

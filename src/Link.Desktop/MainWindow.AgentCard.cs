@@ -36,7 +36,7 @@ public partial class MainWindow
     {
         _agentSnapshot = snapshot;
         var (_, images) = AgentCoordinator.Words(snapshot, newTask: true);
-        var others = snapshot.Context.Append(snapshot.Screen).OfType<ContextItem>()
+        var others = snapshot.Context
             .Where(item => item.FilePath is null || !images.Contains(item.FilePath))
             .Select(item => item.Label)
             .ToArray();
@@ -72,8 +72,11 @@ public partial class MainWindow
         var workspace = project.WorkspaceRoot is { } root && Directory.Exists(root) ? root : null;
         var roles = ProjectRoles.In(workspace);
         IReadOnlyList<ProjectSkill> skills = workspace is null ? [] : ProjectSkills.In(workspace);
+        // Only the agents that can run: installed, with models to offer (Codex lists none before it is signed in). With
+        // none such, all of them, so that the card still shows what to set up.
+        var ready = _agents.Providers.Where(agent => agent.FindExecutable() is not null && agent.Models.Count > 0).ToArray();
         return new AgentCardModel(
-            _agents.Providers.Select(agent =>
+            (ready.Length > 0 ? ready : _agents.Providers).Select(agent =>
             {
                 var (model, effort) = settings.Level(agent.Kind, AgentLevel.Standard);
                 var own = agent.OwnSetup;
@@ -85,7 +88,7 @@ public partial class MainWindow
                     own.Model is { } ownModel ? $"Its own: {ModelName(agent, ownModel)}" : $"{agent.Name}'s own model",
                     own.Effort is { } ownEffort ? $"Its own: {EffortName(agent, ownEffort)}" : "Its own effort",
                     agent.Takes(model),
-                    effort,
+                    agent.TakesEffort(effort),
                     LimitRows(agent.Kind));
             }).ToArray(),
             provider,
@@ -114,7 +117,11 @@ public partial class MainWindow
         agent.Models.FirstOrDefault(choice => choice.Value == agent.Takes(model))?.Label ?? model;
 
     private static string EffortName(IAgentProvider agent, string effort) =>
-        agent.Efforts.FirstOrDefault(choice => choice.Value == effort)?.Label.Split(" — ")[0] ?? effort;
+        agent.Efforts.FirstOrDefault(choice => choice.Value == agent.TakesEffort(effort))?.Label.Split(" — ")[0] ?? effort;
+
+    /// <summary>Whose limits an agent's bars show: GLM's plan for Claude Code that runs on it, else the agent's.</summary>
+    private string LimitsOwner(AgentProviderKind provider) =>
+        provider == AgentProviderKind.ClaudeCode && ClaudeEndpoint.Of(_settings.Current.Agent.ClaudeAccount).Plan ? "GLM" : ShortName(provider);
 
     /// <summary>
     /// An agent's usage windows as bars: how much is used and when each resets. Each asks the agent anew when clicked;
@@ -129,7 +136,7 @@ public partial class MainWindow
         var known = _limits.For(provider);
         if (known.Count == 0)
         {
-            return [new LimitRow($"{ShortName(provider)} · usage", 0, asking ? "asking…" : "click to ask", (Brush)FindResource("MutedBrush"),
+            return [new LimitRow($"{LimitsOwner(provider)} · usage", 0, asking ? "asking…" : "click to ask", (Brush)FindResource("MutedBrush"),
                 $"{AgentName(provider)} has told Link no usage yet.{again}", provider)];
         }
 
@@ -144,12 +151,12 @@ public partial class MainWindow
             var leftShort = limit.Reached || limit.PointsLeft is not { } remaining || limit.WindowPoints is not { } whole
                 ? string.Empty
                 : $" · {AgentLimits.Points(remaining)}/{AgentLimits.Points(whole)}";
-            var hint = $"{AgentName(provider)}, the {limit.Window} window: " +
+            var hint = $"{LimitsOwner(provider)}, the {limit.Window} window: " +
                        (limit.UsedPercent is not null ? $"{percent:0}% used" : limit.Reached ? "the limit is reached" : "no number yet") +
                        (leftWords is null ? string.Empty : $", {leftWords} left") +
                        (limit.ResetsAt is { } reset ? $", resets {AgentLimits.Time(reset)}" : string.Empty) +
                        $" (as of {AgentLimits.Time(limit.SeenAt)}).{again}";
-            return new LimitRow($"{ShortName(provider)} · {limit.Window}", percent, asking ? "asking…" : used + leftShort + resets, brush, hint, provider);
+            return new LimitRow($"{LimitsOwner(provider)} · {limit.Window}", percent, asking ? "asking…" : used + leftShort + resets, brush, hint, provider);
         }).ToArray();
     }
 
@@ -189,7 +196,7 @@ public partial class MainWindow
         {
             _askingLimits.Remove(provider);
             ShowLimitRows();
-            UpdateStudioTab();
+            UpdateProjectTabs();
         }
     }
 

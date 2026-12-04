@@ -63,7 +63,7 @@ public sealed class ScreenCaptureService
     });
 
     /// <summary>A window as it draws itself, even under other windows; Link need not hide for it.</summary>
-    public Task<ScreenshotResult> CaptureWindowAsync(IntPtr handle, bool prune = true)
+    public Task<ScreenshotResult> CaptureWindowAsync(IntPtr handle)
     {
         if (handle == IntPtr.Zero || !NativeMethods.IsWindow(handle))
         {
@@ -71,7 +71,7 @@ public sealed class ScreenCaptureService
         }
 
         if (NativeMethods.IsIconic(handle)) throw new InvalidOperationException("The window is minimized.");
-        return Task.Run(() => Save(CaptureWindow(handle), "window", prune));
+        return Task.Run(() => Save(CaptureWindow(handle), "window", prune: true));
     }
 
     public Task<ScreenshotResult> CaptureRegionAsync(Rectangle region)

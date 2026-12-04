@@ -37,6 +37,12 @@ public interface IAgentProvider
     /// </summary>
     string? Takes(string? model) => model;
 
+    /// <summary>The effort the CLI is given for <paramref name="effort"/>, one of <see cref="Efforts"/>' values where the provider folds levels (GLM's plan).</summary>
+    string? TakesEffort(string? effort) => effort;
+
+    /// <summary>The agent's CLI, null when it is not installed: the task card offers no agent without one.</summary>
+    string? FindExecutable();
+
     /// <summary>The effort levels <paramref name="model"/> takes, lowest first, each with what it is for; null: the CLI's own model.</summary>
     IReadOnlyList<AgentChoice> EffortsOf(string? model);
 

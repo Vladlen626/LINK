@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -96,13 +97,11 @@ public partial class SettingsWindow : Window
         LiveTranscriptionBox.IsChecked = current.LiveTranscription;
         LoadMicrophones(current);
         VoiceRepliesBox.IsChecked = current.VoiceReplies;
-        ReadTypedAnswersBox.IsChecked = current.ReadTypedAnswers;
         ReplySpeedSlider.Value = current.VoiceReplySpeed;
         LoadVoiceReplies(current);
         HistorySizeBox.Text = current.ScreenshotHistorySize.ToString();
         LaunchWithWindowsBox.IsChecked = current.LaunchWithWindows;
         SoundCuesBox.IsChecked = current.SoundCues;
-        DiagnosticsBox.IsChecked = current.Diagnostics;
         OutlineCapturedWindowBox.IsChecked = current.OutlineCapturedWindow;
         SetHotkey(ShowHideHotkey, current.Hotkeys.ShowHide);
         SetHotkey(PushToTalkHotkey, current.Hotkeys.PushToTalk);
@@ -124,12 +123,14 @@ public partial class SettingsWindow : Window
         var codex = _agents.First(agent => agent.Kind == AgentProviderKind.Codex);
         ShowChoices(ClaudeModelCombo, claude.Models, claude.Takes(current.Agent.ClaudeModel), "Default — Claude Code's own");
         ShowChoices(CodexModelCombo, codex.Models, current.Agent.CodexModel, "Default — Codex's config");
-        ShowChoices(ClaudeEffortCombo, claude.Efforts, current.Agent.ClaudeEffort, "Default — Claude Code's own");
+        ShowChoices(ClaudeEffortCombo, claude.Efforts, claude.TakesEffort(current.Agent.ClaudeEffort), "Default — Claude Code's own");
         ShowChoices(CodexEffortCombo, codex.Efforts, current.Agent.CodexEffort, "Default — Codex's config");
         ShowLevel(ClaudeLightModelCombo, ClaudeLightEffortCombo, claude, current.Agent.ClaudeLight, "Claude Code's own");
         ShowLevel(ClaudeDeepModelCombo, ClaudeDeepEffortCombo, claude, current.Agent.ClaudeDeep, "Claude Code's own");
         ShowLevel(CodexLightModelCombo, CodexLightEffortCombo, codex, current.Agent.CodexLight, "Codex's config");
         ShowLevel(CodexDeepModelCombo, CodexDeepEffortCombo, codex, current.Agent.CodexDeep, "Codex's config");
+        ShowChoices(PiModelCombo, Pi.Models, current.Agent.PiModel, PiOwn);
+        ShowChoices(PiEffortCombo, Pi.Efforts, current.Agent.PiEffort, PiOwn);
         ShowClaudeAccounts();
         ShowTelegram();
         if (_remote is not null)
@@ -188,7 +189,7 @@ public partial class SettingsWindow : Window
     private void ShowLevel(ComboBox model, ComboBox effort, IAgentProvider agent, AgentLevelChoice level, string own)
     {
         ShowChoices(model, agent.Models, agent.Takes(level.Model), $"Default — {own}");
-        ShowChoices(effort, agent.Efforts, level.Effort, "Default");
+        ShowChoices(effort, agent.Efforts, agent.TakesEffort(level.Effort), "Default");
     }
 
     /// <summary>
@@ -199,7 +200,12 @@ public partial class SettingsWindow : Window
     {
         foreach (var agent in _agents)
         {
-            var (text, dot) = agent.Kind == AgentProviderKind.ClaudeCode ? (ClaudeStatusText, ClaudeStatusDot) : (CodexStatusText, CodexStatusDot);
+            var (text, dot) = agent.Kind switch
+            {
+                AgentProviderKind.ClaudeCode => (ClaudeStatusText, ClaudeStatusDot),
+                AgentProviderKind.Pi => (PiStatusText, PiStatusDot),
+                _ => (CodexStatusText, CodexStatusDot)
+            };
             text.Text = "Checking…";
             dot.Fill = (Brush)FindResource("IdleOrbBrush");
             var chosen = _agentPaths.PathFor(agent.Kind);
@@ -214,6 +220,7 @@ public partial class SettingsWindow : Window
                 // The line stays short; the file it runs is under the pointer.
                 text.ToolTip = status.Installed ? status.ExecutablePath : null;
                 dot.Fill = (Brush)FindResource(!status.Installed ? "ErrorOrbBrush" : status.SignedIn == true ? "SuccessOrbBrush" : "BusyOrbBrush");
+                if (agent is PiProvider pi && status.Installed) await ShowPiModelsAsync(pi);
             }
             catch (OperationCanceledException)
             {
@@ -227,7 +234,7 @@ public partial class SettingsWindow : Window
         if (sender is not FrameworkElement { Tag: string tag } || !Enum.TryParse<AgentProviderKind>(tag, out var kind)) return;
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = kind == AgentProviderKind.ClaudeCode ? "Choose claude.exe" : "Choose codex.exe",
+            Title = kind switch { AgentProviderKind.ClaudeCode => "Choose claude.exe", AgentProviderKind.Pi => "Choose pi.cmd", _ => "Choose codex.exe" },
             Filter = "Programs (*.exe;*.cmd)|*.exe;*.cmd"
         };
         if (dialog.ShowDialog(this) != true) return;
@@ -242,9 +249,62 @@ public partial class SettingsWindow : Window
     private void SetAgentPath(AgentProviderKind kind, string? path)
     {
         if (kind == AgentProviderKind.ClaudeCode) _agentPaths.ClaudePath = path;
+        else if (kind == AgentProviderKind.Pi) _agentPaths.PiPath = path;
         else _agentPaths.CodexPath = path;
         SaveSoon();
         _ = CheckAgentsAsync();
+    }
+
+    private const string PiOwn = "Default — Pi's settings";
+
+    private PiProvider Pi => _agents.OfType<PiProvider>().First();
+
+    /// <summary>The models of the providers Pi is signed in to, listed again when its files changed; the choice stays.</summary>
+    private async Task ShowPiModelsAsync(PiProvider pi)
+    {
+        await pi.ListModelsAsync();
+        var loading = _loading;
+        _loading = true;
+        ShowChoices(PiModelCombo, pi.Models, Chosen(PiModelCombo), PiOwn);
+        _loading = loading;
+    }
+
+    private async void InstallPi_OnClick(object sender, RoutedEventArgs e) => await RunPiConsoleAsync(PiProvider.Installer());
+
+    private async void SignInPi_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (AgentExecutables.Find(AgentProviderKind.Pi, _agentPaths.PiPath) is not { } executable)
+        {
+            PiStatusText.Text = "Not found. Install it, or choose its file.";
+            return;
+        }
+
+        if (PiProviderCombo.SelectedItem is ComboBoxItem { Tag: string provider })
+        {
+            await RunPiConsoleAsync(PiProvider.SignIn(executable, provider));
+        }
+    }
+
+    /// <summary>Pi's installer or sign-in in a console of its own; Pi is checked again when the console closes.</summary>
+    private async Task RunPiConsoleAsync(ProcessStartInfo start)
+    {
+        try
+        {
+            using var process = Process.Start(start);
+            if (process is not null) await process.WaitForExitAsync(_agentChecks.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Settings was closed while the console was open.
+            return;
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            PiStatusText.Text = $"Could not open the console: {exception.Message}";
+            return;
+        }
+
+        await CheckAgentsAsync();
     }
 
     /// <summary>The Claude accounts, the user's own first, the chosen one selected.</summary>
@@ -277,6 +337,28 @@ public partial class SettingsWindow : Window
                                               or InvalidOperationException)
         {
             ClaudeStatusText.Text = $"Could not add the account: {exception.Message}";
+        }
+    }
+
+    private void GlmKeyBox_OnPasswordChanged(object sender, RoutedEventArgs e) =>
+        GlmUseButton.IsEnabled = GlmKeyBox.Password.Trim().Length > 0;
+
+    /// <summary>The account GLM, made when it is not there yet, pointed at GLM's Coding Plan with the typed key, and chosen.</summary>
+    private async void UseGlm_OnClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var account = await ClaudeAccounts.AddAsync(ClaudeAccounts.Glm);
+            ClaudeEndpoint.WriteGlm(Path.Combine(ClaudeAccounts.ConfigFolder(account), "settings.json"), GlmKeyBox.Password.Trim());
+            GlmKeyBox.Clear();
+            _agentPaths.ClaudeAccount = account;
+            ShowClaudeAccounts();
+            await CheckAgentsAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
+                                              or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            ClaudeStatusText.Text = $"Could not set up GLM: {exception.Message}";
         }
     }
 
@@ -725,18 +807,17 @@ public partial class SettingsWindow : Window
         }
         var speech = ChosenSpeech();
         current.VoiceReplies = VoiceRepliesBox.IsChecked == true;
-        current.ReadTypedAnswers = ReadTypedAnswersBox.IsChecked == true;
         current.VoiceReplyProvider = speech.Provider;
         current.GeminiVoice = speech.GeminiVoice;
         current.LocalVoice = speech.LocalVoice;
         current.VoiceReplySpeed = speech.Speed;
         current.LaunchWithWindows = LaunchWithWindowsBox.IsChecked == true;
         current.SoundCues = SoundCuesBox.IsChecked == true;
-        current.Diagnostics = DiagnosticsBox.IsChecked == true;
         current.OutlineCapturedWindow = OutlineCapturedWindowBox.IsChecked == true;
         current.Agent.DefaultProvider = DefaultAgentCombo.SelectedIndex >= 0 ? _agents[DefaultAgentCombo.SelectedIndex].Kind : current.Agent.DefaultProvider;
         current.Agent.ClaudePath = _agentPaths.ClaudePath;
         current.Agent.CodexPath = _agentPaths.CodexPath;
+        current.Agent.PiPath = _agentPaths.PiPath;
         current.Agent.ClaudeAccount = _agentPaths.ClaudeAccount;
         current.Agent.DefaultAccess = DefaultAccessCombo.SelectedIndex == 0 ? AgentAccessChoice.Edit : AgentAccessChoice.Auto;
         current.Agent.ContextBudget = ContextBudgetCombo.SelectedIndex >= 0 ? _budgets[ContextBudgetCombo.SelectedIndex] : current.Agent.ContextBudget;
@@ -745,8 +826,10 @@ public partial class SettingsWindow : Window
         current.Agent.CodexHelper = CodexHelperBox.IsChecked == true;
         current.Agent.ClaudeModel = Chosen(ClaudeModelCombo);
         current.Agent.CodexModel = Chosen(CodexModelCombo);
+        current.Agent.PiModel = Chosen(PiModelCombo);
         current.Agent.SetEffort(AgentProviderKind.ClaudeCode, Chosen(ClaudeEffortCombo));
         current.Agent.SetEffort(AgentProviderKind.Codex, Chosen(CodexEffortCombo));
+        current.Agent.SetEffort(AgentProviderKind.Pi, Chosen(PiEffortCombo));
         current.Agent.ClaudeLight = new AgentLevelChoice { Model = Chosen(ClaudeLightModelCombo), Effort = Chosen(ClaudeLightEffortCombo) };
         current.Agent.ClaudeDeep = new AgentLevelChoice { Model = Chosen(ClaudeDeepModelCombo), Effort = Chosen(ClaudeDeepEffortCombo) };
         current.Agent.CodexLight = new AgentLevelChoice { Model = Chosen(CodexLightModelCombo), Effort = Chosen(CodexLightEffortCombo) };

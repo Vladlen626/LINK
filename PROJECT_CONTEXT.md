@@ -1,23 +1,17 @@
 # Link — Project Context
 
 Продукт, принятые решения и открытые вопросы. Правила работы с кодом — `CLAUDE.md`; для пользователя — `README.md`;
-ChatGPT-транспорт в деталях — `companion/README.md`; правила и задания агента — `docs/harness/`; текущий план —
+правила и задания агента — `docs/harness/`; текущий план —
 `docs/WORKSPACE_PLAN.md` и этапы в `docs/stages/`. История изменений, прежние планы и замеры — в `git log`.
 
 ## Что мы создаём
 
-**Link** — персональный Windows desktop companion: одно окно с вкладками Chat и Studio, которое hotkey зовёт поверх
-рабочего приложения (Unreal, Blender, IDE, игра, браузер). Он знает активный проект и текущую задачу, по запросу берёт
-контекст экрана, clipboard, голоса и текущего приложения, отправляет его в связанную AI-беседу и показывает ответ — без
-ухода в окно чата; работу в папке проекта делают агенты на вкладке Studio. Цель — маленький персональный «Jarvis»;
-позже — память проектов, команды и локальные действия.
-
-**UI для пользователя — Link. Встроенная страница чата (WebView2), API — внутренняя реализация, которую в обычном
-сценарии не видно.**
+**Link** — персональный Windows desktop companion: одно окно, которое hotkey зовёт поверх рабочего приложения
+(Unreal, Blender, IDE, игра, браузер), и агенты (Claude Code, Codex; модель — Claude или GLM через свой endpoint),
+которые работают в папке проекта. Голос и снимки экрана идут в задачу агента. Чат с ChatGPT убран 2026-12-04.
 
 ```text
-current app / screen / clipboard / voice → Link (Context Brain) → Chat Integration Layer
-→ existing AI conversation → response → Link's Chat tab / TTS / agent task
+voice / screenshots / words → Link → agent task (Claude Code / Codex) → thread, changes, announcements
 ```
 
 Название — «связь» и отсылка к Link из Zelda; визуальную айдентику Nintendo не копировать.
@@ -35,25 +29,15 @@ current app / screen / clipboard / voice → Link (Context Brain) → Chat Integ
 
 ## Направления и статус
 
-- **Окно** — сделано (шаг 2, 2026-11-06): одно окно Link с вкладками Chat и Studio; hotkey показывает его на Chat с
-  фокусом в поле, Esc и закрытие прячут в tray; tray с иконкой по состоянию, короткие звуки, переназначаемые hotkeys.
-  Карточка-оверлей (frosted-glass, always-on-top, click-through, прозрачность) убрана.
-- **Vision** — сделано: монитор, весь desktop, каждый монитор, рабочее окно, область (одна за раз), свежий кадр окна
-  на каждый Send; Windows.Graphics.Capture с запасными путями, строка Sees, «Saw: …».
-- **Voice** — сделано: push-to-talk, live-черновик, финальный Whisper, голосовой ответ по мере прихода текста
-  (Gemini TTS → локальный Supertonic 3), кнопка Listen/Stop на ответе, озвучка набранных вопросов по желанию.
-  Голос в агентах (шаг 4, 2026-11-06): на вкладке Studio push-to-talk и кнопка микрофона на карточке и в composer
-  пишут в поле, которое на виду (бриф карточки или ответ задаче; `AgentPanel.DictationBox`, выбирается в момент
-  нажатия); Enter во время речи отправляет, когда текст готов; над списком задач — на вкладку Chat.
-- **Projects** — сделано: проекты (по умолчанию General), панель Project/Context: текущая задача, состояние проекта,
-  связанная беседа, рабочая папка, история 10 ответов; последний ответ. Дальше: память проекта, решения, открытые
-  вопросы, summaries.
-- **Context Brain** — сделано: видимый context stack (скриншоты, clipboard, текущее приложение). Дальше: уровни
-  GLOBAL → PROJECT → DECISIONS → CURRENT TASK → CHAT SUMMARIES → LIVE и context router по релевантности.
-- **Chat bridge** — сделано: ChatGPT во встроенной странице WebView2; путь через браузерное расширение убран.
-  claude.ai для чата не подключаем (решение 2026-09-28).
-- **Handoff / compaction** — начато: New chat с необязательной краткой выжимкой старого чата (цель, решения,
-  состояние, следующий шаг, вопросы). Дальше, если понадобится: варианты Full / Tiny и правила проекта.
+- **Окно** — сделано: одно окно Link (задачи, колонка проекта, Harness / Spend), tray с иконкой по состоянию,
+  короткие звуки, переназначаемые hotkeys; `Ctrl+N` — новая задача. Вкладка Chat убрана 2026-12-04.
+- **Vision** — сделано: монитор, весь desktop, рабочее окно, область; Windows.Graphics.Capture с запасными путями.
+  Снимок идёт в открытую карточку или composer задачи, иначе открывает карточку новой задачи.
+- **Voice** — сделано: push-to-talk, live-черновик, финальный Whisper; диктовка в поле на виду (бриф карточки или
+  ответ задаче, `AgentPanel.DictationBox`), без поля — открывает карточку; Enter во время речи отправляет, когда текст
+  готов. Голос (Gemini TTS → локальный Supertonic 3) только объявляет старт и конец работы агента.
+- **Projects** — сделано: проекты (по умолчанию General), колонка проекта: заметка, рабочая папка, карта, skills.
+- **Chat bridge** — убран 2026-12-04 (решение пользователя: только агенты); история — в `git log`.
 - **Decision memory** — нет: решения отдельно от summaries (active/deprecated), отдельно open questions.
 - **Commands** — нет: command palette, quicklinks, script commands (PowerShell/Python/EXE), локальные действия без AI.
 - **Agent** — сделано (2026-09-30, задача как единица — 2026-10-03): Claude Code или Codex CLI, карточка с брифом,
@@ -70,12 +54,20 @@ current app / screen / clipboard / voice → Link (Context Brain) → Chat Integ
 
 C#, .NET 10, WPF, Win32; один assembly (`Models`, `Services`, `Windows`, presentation) — отдельные assemblies не
 заводить, пока размер не требует. Зависимости: `Whisper.net` (CPU и Vulkan runtime), `org.k2fsa.sherpa.onnx`
-(live-черновик, VAD и локальный голос; сборка только win-x64), `Microsoft.Web.WebView2`
-(встроенный ChatGPT на Evergreen Runtime из Windows 11); целевая платформа с Windows SDK
+(live-черновик, VAD и локальный голос; сборка только win-x64);
+целевая платформа с Windows SDK
 (`net10.0-windows10.0.22621.0`) — ради Windows.Graphics.Capture: проекция 26 МБ на диске, грузится при первом захвате,
 папка вывода прежняя (`bin\Release\net10.0-windows`). Только под реальную фичу: SQLite для памяти.
 
 ## Принятые решения
+
+- Only agents (2026-12-04, the user: «убрать линку режим чата вообще, оставить только агентный»): the Chat tab, the
+  chats sidebar, the embedded ChatGPT page (WebView2), the companion script, Route, clipboard context, Diagnostics
+  (last-request.json) and the automatic work-window frame are removed. Voice and screenshots feed the agents' cards;
+  the voice only announces agent starts and finishes. The old `%LocalAppData%\Link\WebView2` folder is left as is.
+- GLM (2026-12-04): on a GLM endpoint the lists show only GLM-mapped models and the efforts Low, High and Max (Z.ai maps
+  medium to high and defaults to max, the most credits); a run names High (sent as medium) unless Max is chosen.
+  Codex is hidden when it is not installed.
 
 - Одно окно Link (2026-11-05, видение пользователя: «линк студия и чат будут одним общим окном, с 2мя аккуратными
   вкладками»). Вкладки **Chat** и **Studio** в заголовке (`MainWindow`, `Ctrl+1`/`Ctrl+2`, вкладка запоминается в
@@ -375,6 +367,9 @@ C#, .NET 10, WPF, Win32; один assembly (`Models`, `Services`, `Windows`, pre
   которое Link собирает сам, без модели. Effort Auto меняет только effort, никогда модель или агента; выше Extra high —
   только вручную; лимит — не провал. Специалисты — встроенные роли (`docs/harness/roles`, копируются к Link.exe) и
   роли папки, подбираются по брифу вместе с skills (с 2026-11-06 Link берёт их сам, выбора нет — см. выше).
+  С 2026-12-04 (пользователь: «Yes, only games») встроенные роли — только у папки с паком движка или инструмента
+  (`ToolPacks.For` не пуст): Link и для хобби и общей работы, где их слова («кнопка», «модель») срабатывали мимо;
+  свои роли папки (`.agents/roles`) — всегда. После ролей в сессии строка `GoalFirst`: цель задачи выше обязанностей роли.
   Remote (телефон через свой VPS пользователя) — после проверки приложения.
   Since 2026-11-06 Link's window has one project, shown by its tab in the strip under the caption; both tabs follow
   it (the overlay and `StudioSettings.ProjectId` are gone). Every project is a tab (no open/closed set); a dot on a tab
@@ -458,35 +453,18 @@ C#, .NET 10, WPF, Win32; один assembly (`Models`, `Services`, `Windows`, pre
   too (an ask waited 17 min); `↑` in the composer brings back the last words; "auto: same as the last run" is not
   repeated in headers. Compact budget stays 250k: on 11
   DriverTheSlop sessions it compacts at ~218k, 200k would save ~9% of tokens and 150k ~15% with twice the compactions.
-
-## ChatGPT-транспорт
-
-- **Встроенная страница:** `EmbeddedChatIntegration` → `ChatPageHost` ↔ `ChatPageWindow` (WebView2,
-  профиль `%LocalAppData%\Link\WebView2`, флаги против фонового троттлинга). В каждом новом документе
-  `https://chatgpt.com` до скриптов страницы работает `content.js` поверх `embedded-host.js` — его конца канала
-  `chrome.webview` (сообщения и хранилище); оба файла встроены в LINK. Сообщения несут сессионный
-  токен, остальное LINK отбрасывает. Страница на другом чате сама переходит на связанный; вход не выполнен — статус
-  «Sign in to ChatGPT» и быстрая ошибка. Ссылки из ответов — в браузер по умолчанию, окна входа — в том же профиле;
-  упавшая страница перезагружается, простаивающая дольше 6 часов — загружается заново; полминуты спустя после
-  последнего запроса страница отдыхает.
-- Жизнь запроса ведёт `ChatRequestBroker`: после 10 с тишины запрос предлагается снова (новой копии companion
-  после перезагрузки страницы — сразу); 20 с без ответа или 45 с тишины — ошибка; отмена приходит на страницу с
-  причиной; prompt не уходит второй раз.
-- Companion знает три разметки ChatGPT (классическую, «octane» без логина, залогиненную конца сентября 2026),
-  ползунок усилия и «Остановить». Check chat читает ответ прямо со страницы; LINK и сам проверяет чат после 20 с без
-  новостей.
-- Проверки: `tests/companion` (моки трёх разметок на фейковом канале WebView2, headless Edge),
-  `EmbeddedChatTests` (хост с подставной страницей) и живые прогоны.
+- Long runs and roles on the way (2026-12-04, the user's choice): a run past the tool calls of three of four of its
+  agent's runs in the project (`RunLength`, five runs or more, final checks left out) gets a card **Stop** / **Go on**,
+  asked again after as many calls more; no hard stop, no setting, none in Night mode. Later words (a reply, words
+  after a stop or a run, a check's findings) bring in the specialists they call for that the task lacks, at most three,
+  told once in that message so the session's cached start stays; Compact, a hand-off and a fresh return keep the last
+  three. Auto effort, a fresh start on a cold cache, project-only MCP and the spend tips were there already; the agent
+  rules ask to search first, read the part a step needs and cut long output in the command. A cost forecast waits for
+  more runs (12 so far).
 
 ## Состояние и дальше
 
-1. **ChatGPT.** Длинная беседа отвечает медленно на стороне самого ChatGPT: первый текст через 16–23 с, дальше 6–7
-   символов в секунду — и через Link, и при вводе прямо в ChatGPT; новый чат — через 2 с и ~250 символов в секунду.
-   Поэтому New chat с необязательной выжимкой и подсказка в статусе, когда ответ медленнее 25 символов в секунду.
-   Ресурсы (2026-09-26…29): Link.exe 83–90 МБ приватной памяти и 0,13–0,16 % одного ядра в простое; страница сразу
-   после ответа 650–750 МБ, в отдыхе ~0,2 % ядра и 420–470 МБ; оверлей нарисован через 0,9–1,0 с после запуска.
-   Вживую не проверены: истёкшая сессия, баннер «доступна новая версия ChatGPT», перезагрузка после 6 часов простоя
-   (есть тест), ресурсы за целый рабочий день.
+1. **ChatGPT.** Чат убран 2026-12-04; прежние замеры — в `git log`.
 2. **Голос.** Конец фразы в Conversation — через 0,65 с тишины; слушание — 4–5 % одного ядра; локальный голос звучит
    через 1,0–1,3 с после первой законченной фразы ответа. Задержки живого разговора видны в строках `[Voice]`,
    `[Chat]`, `[TTS]`. Открыт вопрос: держать ли Whisper turbo загруженным в Conversation (−0,8 с на фразу, ~1 ГБ

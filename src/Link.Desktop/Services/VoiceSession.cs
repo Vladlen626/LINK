@@ -13,36 +13,20 @@ public enum VoicePhase
     Listening,
 
     /// <summary>The recording is being turned into text.</summary>
-    Finalizing,
-
-    Sending,
-
-    /// <summary>The chat works on the answer and Link has nothing to say yet.</summary>
-    Waiting,
-
-    /// <summary>
-    /// Link talks: a short waiting cue, or the answer. Once the answer is being read, the pauses while more of it
-    /// streams count too, so push-to-talk and Esc can interrupt until it has been said to the end.
-    /// </summary>
-    Speaking
+    Finalizing
 }
 
 /// <summary>A finished utterance and whether Send was pressed while it was spoken or transcribed.</summary>
 public sealed record VoiceTranscript(string Text, bool SendRequested);
 
 /// <summary>
-/// The one owner of voice state: the microphone, local transcription with its live draft, the request as far as
-/// voice cares and the spoken answer, handed to the voice sentence by sentence while it streams. It has no UI; the
-/// window renders <see cref="Phase"/>. Used on the UI thread, with the live settings that the Settings window
+/// The one owner of voice state: the microphone, local transcription with its live draft, and Link's short spoken
+/// words about its agents. It has no UI; the window renders <see cref="Phase"/>. Used on the UI thread, with the live settings that the Settings window
 /// edits in place.
 /// </summary>
 public sealed class VoiceSession
 {
     private static readonly TimeSpan MinimumSpeechDuration = TimeSpan.FromMilliseconds(300);
-    // Quick answers start within a few seconds; a cue before that would only talk over them.
-    private static readonly TimeSpan WaitingCueDelay = TimeSpan.FromSeconds(6);
-    private static readonly string[] RussianCues = ["Секунду.", "Думаю над ответом.", "Ещё немного."];
-    private static readonly string[] EnglishCues = ["One moment.", "Thinking it over.", "Just a little longer."];
     private readonly AppSettings _settings;
     private readonly IAudioRecorder _recorder;
     private readonly IStreamingSpeechToText _streaming;
@@ -56,28 +40,13 @@ public sealed class VoiceSession
     private long _openedAt;
     // Link's processor time when the microphone opened, for link.log.
     private TimeSpan _processorAtOpen;
-    private VoiceTextChunker? _answer;
-    // Everything said of the current answer shares this token, so one cancel silences all of it.
-    private CancellationTokenSource? _speaking;
-    // Parts handed to the voice and not said yet; the last one's follower completes after all of them.
-    private int _unsaid;
-    private Task _speech = Task.CompletedTask;
-    private Exception? _voiceFailure;
-    private long _requestedAt;
-    private long? _answerArrivedAt;
-    private bool _answerHeard;
-    private CancellationTokenSource? _cue;
     // Link's own short word (see Announce): it never holds the floor, so it has a token of its own.
     private CancellationTokenSource? _announcing;
-    private string _promptLanguage = "en";
     // Under Auto the live draft needs a language before anything is said: the one spoken last, at first Windows'.
     private VoiceLanguage _spokenLanguage = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru"
         ? VoiceLanguage.Russian
         : VoiceLanguage.English;
-    private int _nextCue;
     private bool _sendRequested;
-    private bool _voicePrompt;
-    private bool _cuesAllowed;
 
     public VoiceSession(
         AppSettings settings,
@@ -111,8 +80,11 @@ public sealed class VoiceSession
     /// <summary>Why the current utterance misses the live draft that is on, e.g. while its model downloads.</summary>
     public string? DraftNote { get; private set; }
 
-    /// <summary>Push-to-talk starts when nothing else is going on, and interrupts Link while it talks.</summary>
-    public bool CanStartListening => Phase is VoicePhase.Idle or VoicePhase.Speaking;
+    /// <summary>Push-to-talk starts when the microphone is free; it interrupts Link while it talks.</summary>
+    public bool CanStartListening => Phase == VoicePhase.Idle;
+
+    /// <summary>Link is saying one of its short words (see <see cref="Announce"/>).</summary>
+    public bool IsSpeaking => _announcing is not null;
 
     public bool IsSpeechModelReady => _speechToText.IsModelReady;
 
@@ -120,13 +92,12 @@ public sealed class VoiceSession
     public string? FinalNote => _speechToText.Note;
 
     /// <summary>
-    /// Push-to-talk: silences an answer being read aloud and opens the microphone; the rest of that answer stays on
-    /// screen only. False: the selected microphone is not connected, so the Windows default one listens.
+    /// Push-to-talk: silences Link and opens the microphone. False: the selected microphone is not connected, so the
+    /// Windows default one listens.
     /// </summary>
     public bool StartListening()
     {
         if (!CanStartListening) throw new InvalidOperationException("Voice input is busy.");
-        SilenceAnswer();
         return Open();
     }
 
@@ -177,11 +148,7 @@ public sealed class VoiceSession
                  $"{_time.GetElapsedTime(finishing).TotalMilliseconds:0} ms after listening ended");
             // The transcript has one canonical home, the prompt: raw audio is never sent.
             DeleteRecording(audioPath);
-            _voicePrompt = true;
-            // Waiting cues speak the language of the question; the answer's own is not known yet.
-            var russian = SpeechTextSanitizer.IsRussian(text);
-            _promptLanguage = russian ? "ru" : "en";
-            _spokenLanguage = russian ? VoiceLanguage.Russian : VoiceLanguage.English;
+            _spokenLanguage = SpeechText.IsRussian(text) ? VoiceLanguage.Russian : VoiceLanguage.English;
             return new VoiceTranscript(text, _sendRequested);
         }
         catch (Exception exception) when (audioPath is not null)
@@ -202,110 +169,10 @@ public sealed class VoiceSession
         if (Phase is VoicePhase.Listening or VoicePhase.Finalizing) _sendRequested = true;
     }
 
-    /// <summary>The prompt no longer holds a transcript, so its answer is not read aloud.</summary>
-    public void ForgetVoicePrompt() => _voicePrompt = false;
-
-    /// <summary>
-    /// A request goes out. With Voice replies on, the answer to a dictated prompt is read aloud, and so is the answer
-    /// to a typed one when the user asked for that too.
-    /// </summary>
-    public void BeginRequest(string prompt)
-    {
-        SilenceAnswer();
-        // A typed question speaks its own language; a dictated one was judged on its transcript.
-        var language = _voicePrompt ? _promptLanguage : SpeechTextSanitizer.SpeaksRussian(prompt) ? "ru" : "en";
-        _answer = _settings.VoiceReplies && (_voicePrompt || _settings.ReadTypedAnswers)
-            ? new VoiceTextChunker(language)
-            : null;
-        _cuesAllowed = _voicePrompt;
-        _requestedAt = Environment.TickCount64;
-        _answerArrivedAt = null;
-        _answerHeard = false;
-        // A voice failure of an earlier answer is not this one's.
-        _speech = Task.CompletedTask;
-        _voiceFailure = null;
-        // The voice gets ready while the chat thinks: a warm connection or a loaded model saves the first words' wait.
-        if (_answer is not null) _textToSpeech.Prepare(SpeechOptions.From(_settings, language));
-        SetPhase(VoicePhase.Sending);
-    }
-
-    /// <summary>Whether <see cref="ReadAloudAsync"/> can start now: not while the user speaks or a request is under way.</summary>
-    public bool CanReadAloud => _settings.VoiceReplies && Phase is VoicePhase.Idle or VoicePhase.Speaking;
-
-    /// <summary>
-    /// The Listen button: reads an answer on screen from its start, like a reply that has just arrived. Completes
-    /// once it has been said or silenced; throws when the voice failed.
-    /// </summary>
-    public async Task ReadAloudAsync(string answer)
-    {
-        if (!CanReadAloud) return;
-        SilenceAnswer();
-        _speech = Task.CompletedTask;
-        _voiceFailure = null;
-        var language = SpeechTextSanitizer.SpeaksRussian(answer) ? "ru" : "en";
-        if (new VoiceTextChunker(language).Finish(answer) is { } speech) Say(speech);
-        await _speech;
-        ThrowVoiceFailure();
-    }
-
-    /// <summary>
-    /// The chat's progress. A long wait gets one short cue; a streaming answer is read as its sentences complete.
-    /// </summary>
-    public void ReportProgress(ChatProgress progress)
-    {
-        if (Phase == VoicePhase.Sending && progress.State is (ChatProgressState.Waiting or ChatProgressState.Receiving))
-        {
-            SetPhase(VoicePhase.Waiting);
-        }
-
-        if (_answer is null) return;
-        // A typed question gets no spoken "one moment": the user is looking at the screen anyway.
-        if (progress.State == ChatProgressState.Waiting && _cue is null && _cuesAllowed)
-        {
-            _cue = new CancellationTokenSource();
-            _ = SayWaitingCueAsync(_cue.Token);
-        }
-        else if (progress.State == ChatProgressState.Receiving)
-        {
-            // The answer itself shows that the chat is working.
-            _cue?.Cancel();
-            if (progress.Text.Length > 0) _answerArrivedAt ??= Environment.TickCount64;
-            if (_answer.Next(progress.Text) is { } sentences) SayAnswer(sentences);
-        }
-    }
-
-    /// <summary>
-    /// The whole answer arrived: what was not said of it yet is read aloud. Completes once that has been said,
-    /// or at once when the answer is not read aloud; throws when the voice failed.
-    /// </summary>
-    public async Task CompleteRequestAsync(string answer)
-    {
-        var reply = _answer;
-        _answer = null;
-        _cue?.Cancel();
-        _answerArrivedAt ??= Environment.TickCount64;
-        if (reply?.Finish(answer) is { } rest) SayAnswer(rest);
-        // Nothing more to say: voice is done with this request unless the user has taken the floor meanwhile.
-        else if (_speaking is null && Phase is not (VoicePhase.Listening or VoicePhase.Finalizing)) SetPhase(VoicePhase.Idle);
-        await _speech;
-        ThrowVoiceFailure();
-    }
-
-    /// <summary>
-    /// The request is over. After a failure or Stop an answer still arriving is not read any further;
-    /// a complete one keeps being read to its end.
-    /// </summary>
-    public void EndRequest()
-    {
-        if (_answer is null && Phase is not (VoicePhase.Sending or VoicePhase.Waiting)) return;
-        SilenceAnswer();
-        SetPhase(VoicePhase.Idle);
-    }
-
     /// <summary>
     /// A short word of Link's own, such as an agent that started or finished, in the language the user speaks. It is
-    /// said only while the voice is idle and never takes the floor: the phase stays Idle, so Send, push-to-talk and the
-    /// chat's answers work as if it were silent, and any of them silences it.
+    /// said only while the voice is idle and never takes the floor: the phase stays Idle, so Send and push-to-talk work
+    /// as if it were silent, and either silences it.
     /// </summary>
     public void Announce(string russian, string english)
     {
@@ -336,13 +203,8 @@ public sealed class VoiceSession
         }
     }
 
-    /// <summary>Esc, Stop or the Send hotkey while Link talks: the rest of the answer stays on screen only.</summary>
-    public void StopSpeaking()
-    {
-        if (Phase != VoicePhase.Speaking) return;
-        SilenceAnswer();
-        SetPhase(VoicePhase.Idle);
-    }
+    /// <summary>Esc or the Send hotkey while Link talks.</summary>
+    public void StopSpeaking() => _announcing?.Cancel();
 
     /// <summary>Opens the microphone with recognition listening along; the phase says Listening once it is open.</summary>
     private bool Open()
@@ -420,107 +282,10 @@ public sealed class VoiceSession
         if (live == _live && Phase == VoicePhase.Listening) DraftChanged?.Invoke(draft);
     }
 
-    private void SilenceAnswer()
-    {
-        _answer = null;
-        _cue?.Cancel();
-        _cue = null;
-        // Forgotten before cancelling, so the silenced speech cannot move the phase when it winds down.
-        var speaking = _speaking;
-        _speaking = null;
-        _unsaid = 0;
-        // The voice drops what waits, stops what is being made and silences what plays, all at once.
-        speaking?.Cancel();
-    }
-
-    private async Task SayWaitingCueAsync(CancellationToken cancellation)
-    {
-        try
-        {
-            await Task.Delay(WaitingCueDelay, _time, cancellation);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        // The answer may have started just as the delay ran out.
-        if (cancellation.IsCancellationRequested) return;
-        var cues = _promptLanguage == "ru" ? RussianCues : EnglishCues;
-        Say(new SpokenAnswer(cues[_nextCue++ % cues.Length], _promptLanguage));
-    }
-
-    private void ThrowVoiceFailure()
-    {
-        if (_voiceFailure is not { } failure) return;
-        _voiceFailure = null;
-        throw failure;
-    }
-
-    private void SayAnswer(SpokenAnswer part)
-    {
-        if (_answerArrivedAt is { } arrived && !_answerHeard)
-        {
-            _answerHeard = true;
-            _log($"[TTS] first words of the answer ready {Environment.TickCount64 - arrived} ms after its text began to arrive, " +
-                 $"{Environment.TickCount64 - _requestedAt} ms after the request began");
-        }
-
-        Say(part);
-    }
-
-    /// <summary>
-    /// Hands the part to the voice at once: it is said after the parts before it, and made while they still play.
-    /// </summary>
-    private void Say(SpokenAnswer part)
-    {
-        var speaking = _speaking ??= new CancellationTokenSource();
-        _unsaid++;
-        SetPhase(VoicePhase.Speaking);
-        _speech = FollowAsync(
-            _textToSpeech.SpeakAsync(part.Text, SpeechOptions.From(_settings, part.Language), speaking.Token),
-            speaking);
-    }
-
-    /// <summary>Waits for a part to be said; once the last one is, the floor goes back to the chat or the user.</summary>
-    private async Task FollowAsync(Task said, CancellationTokenSource speaking)
-    {
-        try
-        {
-            await said;
-        }
-        catch (OperationCanceledException)
-        {
-            // Silenced: whoever silenced it has already moved the phase on.
-        }
-        catch (Exception exception) when (_speaking == speaking)
-        {
-            // The voice failed: the rest of the answer stays on screen, and completing it reports the error.
-            _voiceFailure ??= exception;
-            _answer = null;
-            speaking.Cancel();
-        }
-        catch (Exception)
-        {
-            // A failure of an answer that was silenced meanwhile is nobody's concern.
-        }
-        finally
-        {
-            if (_speaking == speaking && --_unsaid == 0)
-            {
-                _speaking = null;
-                // Between the sentences of an answer that still streams, the floor stays Link's.
-                SetPhase(_answer is null ? VoicePhase.Idle
-                    : _answer.HasStarted ? VoicePhase.Speaking
-                    : VoicePhase.Waiting);
-            }
-        }
-    }
-
     private void SetPhase(VoicePhase phase)
     {
         if (phase == Phase) return;
-        // An announcement gives way to anything the user or the chat begins.
+        // An announcement gives way to the microphone.
         if (phase != VoicePhase.Idle) _announcing?.Cancel();
         var previous = Phase;
         Phase = phase;

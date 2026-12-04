@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Link.Desktop.Services;
 
@@ -37,6 +38,25 @@ public sealed record ClaudeEndpoint(
 
     /// <summary>"GLM Coding Plan at api.z.ai", or "API at the host" for any other address; null on Anthropic's.</summary>
     public string? Name => Custom && Host is { } host ? (Plan ? $"GLM Coding Plan at {host}" : $"API at {host}") : null;
+
+    /// <summary>
+    /// Points a settings file at GLM's Coding Plan on Z.ai with <paramref name="key"/>: its address, its models for Claude's
+    /// families and the timeout its long answers need. Whatever else the file holds stays; a file that does not read throws.
+    /// </summary>
+    public static void WriteGlm(string file, string key)
+    {
+        var root = File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file)) as JsonObject ?? throw new JsonException("Not a JSON object.") : [];
+        if (root["env"] is not JsonObject env) root["env"] = env = [];
+        env[AddressName] = "https://api.z.ai/api/anthropic";
+        env[TokenName] = key;
+        env.Remove(KeyName);
+        env[FamilyPrefix + "OPUS_MODEL"] = "glm-5.4[1m]";
+        env[FamilyPrefix + "SONNET_MODEL"] = "glm-5.4[1m]";
+        env[FamilyPrefix + "HAIKU_MODEL"] = "glm-5.3-flash[1m]";
+        env["API_TIMEOUT_MS"] = "3000000";
+        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1";
+        AtomicJsonFile.Write(file, root, new JsonSerializerOptions { WriteIndented = true });
+    }
 
     private static bool At(string? host, string domain) =>
         host is not null && (host.Equals(domain, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase));

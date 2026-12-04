@@ -5,12 +5,12 @@ public enum LinkState
 {
     Idle,
 
-    /// <summary>A request is on its way to the chat, or its answer is arriving.</summary>
+    /// <summary>An agent works.</summary>
     Working,
 
-    /// <summary>Link waits for the user: ChatGPT asks to sign in, or a request failed while Link was hidden.</summary>
+    /// <summary>Link waits for the user: an agent asks, or a task failed while Link was hidden.</summary>
     NeedsDecision,
 
-    /// <summary>An answer came while Link was hidden; it stays so until Link is shown again.</summary>
+    /// <summary>A task finished while Link was hidden; it stays so until Link is shown again.</summary>
     Done
 }

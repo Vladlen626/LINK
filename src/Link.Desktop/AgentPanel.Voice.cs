@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace Link.Desktop;
 
-// Voice in the Studio: the card's goal and the task's composer take dictation as the chat's box does. Link's window listens
+// Voice in the Studio: the card's goal and the task's composer take dictation. Link's window listens
 // and writes; the panel only says which box is in view and what its buttons and keys ask for.
 public partial class AgentPanel
 {
@@ -36,7 +36,7 @@ public partial class AgentPanel
         else SendReply(queue: false);
     }
 
-    /// <summary>The microphone buttons glow while Link listens; during a chat request they wait, as the chat's does.</summary>
+    /// <summary>The microphone buttons glow while Link listens and wait while it transcribes.</summary>
     public void ShowVoice(bool listening, bool enabled)
     {
         foreach (var button in new[] { CardVoiceButton, ReplyVoiceButton })

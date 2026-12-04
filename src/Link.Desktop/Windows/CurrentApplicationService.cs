@@ -6,7 +6,7 @@ namespace Link.Desktop.Windows;
 
 /// <summary>
 /// Knows which application the user works in. The work target is latched when the user invokes Link and
-/// stays put while they talk to Link, glance at the chat or Link hides itself for a capture.
+/// stays put while they talk to Link or Link hides itself for a capture.
 /// </summary>
 public sealed class CurrentApplicationService : IDisposable
 {
@@ -52,20 +52,8 @@ public sealed class CurrentApplicationService : IDisposable
         WorkTarget = _recentWindow;
     }
 
-    /// <summary>The window the user invoked Link from; its app name, title and screenshot go with requests.</summary>
-    public IntPtr WorkTarget
-    {
-        get;
-        private set
-        {
-            if (field == value) return;
-            field = value;
-            WorkTargetChanged?.Invoke();
-        }
-    }
-
-    /// <summary>Link now means another window: the card shows what goes with the next question.</summary>
-    public event Action? WorkTargetChanged;
+    /// <summary>The window the user invoked Link from; its screenshot goes with a task under Auto.</summary>
+    public IntPtr WorkTarget { get; private set; }
 
     /// <summary>A global hotkey was pressed: the application in front is what the user means.</summary>
     public void LatchForeground()
@@ -76,14 +64,13 @@ public sealed class CurrentApplicationService : IDisposable
 
     /// <summary>
     /// Link was brought to the front: the application the user came from becomes the target once they have
-    /// actually worked in it. A window <paramref name="isChatWindow"/> recognizes by its title never does.
+    /// actually worked in it.
     /// </summary>
-    public void LatchRecent(Func<string, bool> isChatWindow)
+    public void LatchRecent()
     {
         if (_recentWindow == WorkTarget || !IsWorkWindow(_recentWindow)) return;
         var focusedFor = TimeSpan.FromMilliseconds((_recentUntil ?? Environment.TickCount64) - _recentSince);
         if (focusedFor < SettledFocus && IsWorkWindow(WorkTarget)) return;
-        if (isChatWindow(GetWindowTitle(_recentWindow))) return;
         WorkTarget = _recentWindow;
     }
 
