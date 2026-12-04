@@ -32,6 +32,14 @@ It waits for 15 s without typing, brings Link forward, switches the window's pro
 shows, New task, picks the agent, then the model and effort (names as the card's lists start) if asked, puts the goal from the UTF-8 file into `GoalBox`, prints the card (agent, model, effort, access, plan first,
 what goes along) and presses Run. After `-NoRun` the card stays open: invoke `RunButton` once it is right.
 
+## Add a folder as a project
+
+```powershell
+& .agents\skills\drive-link\addproject.ps1 -Folder <absolute path>
+```
+It presses + on the project tabs and fills the folder dialog. Each call makes a new project, even for a folder Link
+already has, and an open New task card is dropped: check the project tabs first.
+
 ## Send words to a task's session
 
 ```powershell
