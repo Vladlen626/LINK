@@ -31,6 +31,12 @@ public interface IAgentProvider
     /// <summary>The models Settings offers beside the CLI's own default; reading them may touch the disk.</summary>
     IReadOnlyList<AgentChoice> Models { get; }
 
+    /// <summary>
+    /// The name the CLI is given for <paramref name="model"/>, as Settings or a task keeps it. The same, unless the
+    /// provider maps it: Claude Code on another provider's address takes a family's alias for a full Claude name.
+    /// </summary>
+    string? Takes(string? model) => model;
+
     /// <summary>The effort levels <paramref name="model"/> takes, lowest first, each with what it is for; null: the CLI's own model.</summary>
     IReadOnlyList<AgentChoice> EffortsOf(string? model);
 

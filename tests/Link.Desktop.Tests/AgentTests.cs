@@ -107,6 +107,8 @@ internal static class AgentTests
         StudioSidebarKept();
         LimitsHold();
         StartAgentRule();
+        ClaudeEndpointRead();
+        PlanQuota();
         UsageSpentMeasured();
         HandoversKeepTheBrief();
         CompactAfterWait();
@@ -3461,6 +3463,178 @@ internal static class AgentTests
             (live.IsNear(AgentProviderKind.Codex), live.IsNear(AgentProviderKind.ClaudeCode), live.ReachedUntil(AgentProviderKind.Codex)),
             (true, false, (DateTimeOffset?)null));
         File.Delete(file);
+    }
+
+    /// <summary>
+    /// What the settings file says of another provider's address (GLM's plan), and what a run and the lists make of it;
+    /// on Anthropic's address nothing changes.
+    /// </summary>
+    private static void ClaudeEndpointRead()
+    {
+        const string glm = """
+            {"env":{"ANTHROPIC_BASE_URL":"https://api.z.ai/api/anthropic","ANTHROPIC_AUTH_TOKEN":"link-test-key",
+              "ANTHROPIC_DEFAULT_OPUS_MODEL":"glm-5.4[1m]","ANTHROPIC_DEFAULT_SONNET_MODEL":"glm-5.4[1m]",
+              "ANTHROPIC_DEFAULT_HAIKU_MODEL":"glm-5.3-flash[1m]","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":1,
+              "CLAUDE_CODE_AUTO_COMPACT_WINDOW":"400000","API_TIMEOUT_MS":"3000000","A_FLAG":true,"AN_OBJECT":{"a":1},"EMPTY":""},
+             "theme":"dark"}
+            """;
+        var home = TempFolder();
+        var file = Path.Combine(home, "settings.json");
+        var before = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        try
+        {
+            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", home);
+            bool Nothing(string text)
+            {
+                File.WriteAllText(file, text);
+                return ReferenceEquals(ClaudeEndpoint.Read(file), ClaudeEndpoint.None);
+            }
+
+            Program.Equal("endpoint: a missing file, one that does not read and one without an env block say nothing",
+                (ReferenceEquals(ClaudeEndpoint.Read(file), ClaudeEndpoint.None), Nothing("{ not json"), Nothing("""{"theme":"dark"}""")),
+                (true, true, true));
+            File.WriteAllText(file, glm);
+            var endpoint = ClaudeEndpoint.Read(file);
+            Program.Equal("endpoint: the env's strings as they are, a number and a flag as text, other values left out",
+                string.Join(";", endpoint.Variables.OrderBy(each => each.Key, StringComparer.Ordinal).Select(each => $"{each.Key}={each.Value}")),
+                "ANTHROPIC_AUTH_TOKEN=link-test-key;ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic;" +
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-5.3-flash[1m];ANTHROPIC_DEFAULT_OPUS_MODEL=glm-5.4[1m];" +
+                "ANTHROPIC_DEFAULT_SONNET_MODEL=glm-5.4[1m];API_TIMEOUT_MS=3000000;A_FLAG=true;CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000;" +
+                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1");
+            Program.Equal("endpoint: Z.ai's address is a plan with its key and its name, and the families it maps",
+                (endpoint.Address, endpoint.Host, endpoint.Custom, endpoint.Plan, endpoint.Key, endpoint.Name,
+                    string.Join(",", endpoint.Families.Select(each => $"{each.Key}={each.Value}"))),
+                ("https://api.z.ai/api/anthropic", "api.z.ai", true, true, "link-test-key", "GLM Coding Plan at api.z.ai",
+                    "opus=glm-5.4[1m],sonnet=glm-5.4[1m],haiku=glm-5.3-flash[1m]"));
+            File.WriteAllText(file, """{"env":{"ANTHROPIC_BASE_URL":"https://api.anthropic.com","ANTHROPIC_API_KEY":"sk-test"}}""");
+            var anthropic = ClaudeEndpoint.Read(file);
+            Program.Equal("endpoint: Anthropic's address is no other provider's and no plan; its key under either name",
+                (anthropic.Custom, anthropic.Plan, anthropic.Name, anthropic.Key), (false, false, (string?)null, "sk-test"));
+            File.WriteAllText(file, """{"env":{"ANTHROPIC_BASE_URL":"https://proxy.example.com/anthropic","ANTHROPIC_AUTH_TOKEN":"t"}}""");
+            var proxy = ClaudeEndpoint.Read(file);
+            Program.Equal("endpoint: any other address is another provider's, and no plan",
+                (proxy.Custom, proxy.Plan, proxy.Name), (true, false, "API at proxy.example.com"));
+
+            // The run's own settings: Claude Code's config folder, read again only once the file changed.
+            File.WriteAllText(file, glm);
+            var first = ClaudeEndpoint.Of(null);
+            Program.Equal("endpoint: read from the config folder, and not again while the file is the same",
+                (first.Name, ReferenceEquals(first, ClaudeEndpoint.Of(null))), ("GLM Coding Plan at api.z.ai", true));
+            File.WriteAllText(file, """{"env":{"ANTHROPIC_BASE_URL":"https://open.bigmodel.cn/api/anthropic","ANTHROPIC_AUTH_TOKEN":"t2"}}""");
+            File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(1));
+            var changed = ClaudeEndpoint.Of(null);
+            Program.Equal("endpoint: a file written anew is read again",
+                (ReferenceEquals(first, changed), changed.Name, changed.Plan), (false, "GLM Coding Plan at open.bigmodel.cn", true));
+
+            File.WriteAllText(file, glm);
+            File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(2));
+            var settings = new AgentSettings { CodexHelper = false };
+            var claude = new ClaudeCodeProvider(() => settings, _ => { });
+            var task = new AgentTask
+            {
+                Provider = AgentProviderKind.ClaudeCode, Workspace = @"C:\Work", Prompt = "Explain", Model = "claude-opus-5-5", ContextBudget = 250_000
+            };
+            string? After(AgentTask run, string option)
+            {
+                var arguments = claude.Arguments(run).ToList();
+                var at = arguments.IndexOf(option);
+                return at < 0 ? null : arguments[at + 1];
+            }
+
+            Program.Equal("Claude on another provider's address offers the families it maps, each model once by its label; its code goes to the host",
+                (string.Join(",", claude.Models.Select(model => $"{model.Value}={model.Label}")), claude.Capabilities.SeesCode, claude.Capabilities.Subscription),
+                ("opus=glm-5.4 (Opus family),haiku=glm-5.3-flash (Haiku family)", "api.z.ai", true));
+            Program.Equal("Claude: a full Claude name is given as its family where the address maps it; the rest stays",
+                (claude.Takes("claude-opus-5-5"), claude.Takes("claude-haiku-5-5"), claude.Takes("claude-fable-5-1"), claude.Takes("opus"), claude.Takes(null)),
+                ("opus", "haiku", "claude-fable-5-1", "opus", (string?)null));
+            Program.Equal("Claude on another provider's address: the family's alias for a full name, and Auto without the CLI's own asking",
+                (After(task, "--model"), After(task, "--permission-mode"), After(task with { AutoApprove = true }, "--permission-mode"),
+                    After(task with { AutoApprove = true, NoStop = true }, "--permission-mode")),
+                ("opus", "acceptEdits", "bypassPermissions", "bypassPermissions"));
+            Program.Equal("Claude on another provider's address: the helpers run on the family the Light model becomes",
+                After(task, "--agents") is { } agents && File.ReadAllText(agents).Contains("\"model\":\"haiku\""), true);
+            var variables = claude.EnvironmentVariables(task);
+            Program.Equal("Claude on another provider's address: the run gets the file's env, Link's own values over it",
+                (variables["ANTHROPIC_BASE_URL"], variables["ANTHROPIC_AUTH_TOKEN"], variables["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
+                    variables["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"], variables["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], variables["CLAUDE_CODE_ENABLE_TODO_TOOLS"]),
+                ("https://api.z.ai/api/anthropic", "link-test-key", "glm-5.3-flash[1m]", "1", "250000", "1"));
+            Program.Equal("Claude on another provider's address keeps loading no user settings",
+                string.Join(' ', claude.Arguments(task)).Contains("--setting-sources project,local"), true);
+
+            File.WriteAllText(file, """{"env":{"ANTHROPIC_BASE_URL":"https://api.anthropic.com"}}""");
+            File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(3));
+            Program.Equal("Claude on Anthropic's address: its own models, a full name as it is, Auto in its auto mode, nothing of an address in the run",
+                (claude.Models.Count, claude.Models[0].Value, claude.Takes("claude-opus-5-5"), After(task, "--model"),
+                    After(task with { AutoApprove = true }, "--permission-mode"), claude.EnvironmentVariables(task).Count, claude.Capabilities.SeesCode),
+                (8, "opus", "claude-opus-5-5", "claude-opus-5-5", "auto", 3, "Anthropic"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", before);
+            DeleteFolder(home);
+        }
+    }
+
+    /// <summary>A plan's quota answer becomes its windows in points, and a window an earlier Link saved without them still reads.</summary>
+    private static void PlanQuota()
+    {
+        const string fifth = "\"currentValue\":170,\"remaining\":1829,\"percentage\":8";
+        const string usedUp = "\"currentValue\":1900,\"remaining\":0,\"percentage\":95";
+        const string little = "\"currentValue\":140,\"remaining\":1859,\"percentage\":7";
+        const string answer = """
+            {"code":200,"msg":"Operation successful","data":{"limits":[
+              {"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":2000,"currentValue":170,"remaining":1829,"percentage":8,"nextResetTime":1796262572436},
+              {"type":"CREDIT_LIMIT","unit":6,"number":1,"usage":10000,"currentValue":720,"remaining":9279,"percentage":7,"nextResetTime":1796828233983},
+              {"type":"TOKENS_LIMIT","unit":4,"number":30,"usage":9000,"currentValue":10,"remaining":8990,"percentage":0}],"level":"lite"},"success":true}
+            """;
+        string Share(double? percent) => percent?.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) ?? "-";
+        var now = new DateTimeOffset(2026, 12, 3, 14, 5, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 3, 14, 5, 0)));
+        var windows = ClaudeCodeProvider.PlanLimits(answer, now);
+        Program.Equal("quota: the 5-hour window and the week in the plan's points, the share finer than the answer's whole number, another kind skipped",
+            string.Join(" | ", windows.Select(limit => $"{limit.Window} {Share(limit.UsedPercent)} {limit.Reached} {AgentLimits.LeftWords(limit)}")),
+            "5 h 8.5 False 1,829 of 2,000 points | week 7.2 False 9,279 of 10,000 points");
+        Program.Equal("quota: each window resets when the plan says",
+            string.Join(", ", windows.Select(limit => limit.ResetsAt?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture))),
+            "2026-12-03 01:49, 2026-12-09 14:57");
+        // Resets far ahead: what the store keeps between starts holds whenever the check runs.
+        var far = answer.Replace("1796262572436", "4102444800000").Replace("1796828233983", "4102444800000");
+        var nothingLeft = ClaudeCodeProvider.PlanLimits(far.Replace(fifth, usedUp, StringComparison.Ordinal), now);
+        Program.Equal("quota: a window with nothing left is reached, though its share says 95",
+            (nothingLeft[0].Reached, Share(nothingLeft[0].UsedPercent), AgentLimits.LeftWords(nothingLeft[0])), (true, "95.0", "0 of 2,000 points"));
+        var percentOnly = ClaudeCodeProvider.PlanLimits("""{"data":{"limits":[{"type":"CREDIT_LIMIT","unit":3,"number":5,"percentage":41}]}}""", now);
+        Program.Equal("quota: a window without points is told by its percentage alone, and reached only at all of it",
+            (percentOnly.Count, Share(percentOnly[0].UsedPercent), percentOnly[0].Reached, percentOnly[0].PointsLeft is null, AgentLimits.LeftWords(percentOnly[0]) is null),
+            (1, "41.0", false, true, true));
+        Program.Equal("quota: an answer that is not a plan's gives no windows",
+            string.Join(",", new[] { "{}", """{"data":{}}""", """{"data":{"limits":{}}}""", """{"code":401,"msg":"unauthorized"}""", "not json", "[1,2]" }
+                .Select(text => ClaudeCodeProvider.PlanLimits(text, now).Count)),
+            "0,0,0,0,0,0");
+
+        // A run's part of a window is the share of points it moved, as for any window.
+        var afterRun = ClaudeCodeProvider.PlanLimits(answer.Replace("\"currentValue\":170", "\"currentValue\":570", StringComparison.Ordinal), now.AddMinutes(10));
+        Program.Equal("limits: what a run took of a window in points is its share of them",
+            string.Join(", ", AgentLimits.Spent(windows, afterRun, now).Select(spent => $"{spent.Window} {Share(spent.Percent)}")), "5 h 20.0, week 0.0");
+
+        var old = JsonSerializer.Deserialize<AgentLimit>("""{"Provider":0,"Window":"5 h","UsedPercent":23.0,"Reached":false,"SeenAt":"2099-01-01T00:00:00Z"}""");
+        Program.Equal("limits: a window an earlier Link saved, without points, still reads", (old?.Window, old?.PointsLeft, old?.WindowPoints), ("5 h", (double?)null, (double?)null));
+        var file = Path.Combine(Path.GetTempPath(), "link-limits-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(file, """[{"Provider":0,"Window":"5 h","UsedPercent":23.0,"Reached":false,"SeenAt":"2099-01-01T00:00:00Z"}]""");
+            var store = new AgentLimits(file);
+            store.Update(ClaudeCodeProvider.PlanLimits(far.Replace(fifth, little, StringComparison.Ordinal), now));
+            Program.Equal("limits: a window in points says what is left of them, as a store kept between starts reads it",
+                (store.Describe(AgentProviderKind.ClaudeCode).Contains("5 h 7% (1,859 of 2,000 points left, resets ", StringComparison.Ordinal),
+                 store.Describe(AgentProviderKind.ClaudeCode).Contains("week 7% (9,279 of 10,000 points left, resets ", StringComparison.Ordinal)),
+                (true, true));
+            store.Update(nothingLeft);
+            Program.Equal("limits: a window that is used up says so, whatever its points",
+                store.IsNear(AgentProviderKind.ClaudeCode), true);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     /// <summary>A new card, the map and a note start on Settings' agent; the other only while that one's limit is reached now.</summary>

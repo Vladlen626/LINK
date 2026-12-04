@@ -84,7 +84,7 @@ public partial class MainWindow
                     agent.EffortsOf,
                     own.Model is { } ownModel ? $"Its own: {ModelName(agent, ownModel)}" : $"{agent.Name}'s own model",
                     own.Effort is { } ownEffort ? $"Its own: {EffortName(agent, ownEffort)}" : "Its own effort",
-                    model,
+                    agent.Takes(model),
                     effort,
                     LimitRows(agent.Kind));
             }).ToArray(),
@@ -111,7 +111,7 @@ public partial class MainWindow
         HarnessView.CardLine(_settings.Current.Agent.ContextBudget, skills, workspace is null ? [] : CliAgentProvider.McpServerNames(workspace));
 
     private static string ModelName(IAgentProvider agent, string model) =>
-        agent.Models.FirstOrDefault(choice => choice.Value == model)?.Label ?? model;
+        agent.Models.FirstOrDefault(choice => choice.Value == agent.Takes(model))?.Label ?? model;
 
     private static string EffortName(IAgentProvider agent, string effort) =>
         agent.Efforts.FirstOrDefault(choice => choice.Value == effort)?.Label.Split(" — ")[0] ?? effort;
@@ -139,22 +139,31 @@ public partial class MainWindow
             var brush = (Brush)FindResource(limit.Reached || percent >= AgentLimits.NearPercent ? "ErrorBrush" : percent >= 70 ? "AccentBrush" : "SuccessBrush");
             var resets = limit.ResetsAt is { } at ? $" · {AgentLimits.Time(at)}" : string.Empty;
             var used = limit.UsedPercent is not null ? $"{percent:0}%" : limit.Reached ? "reached" : "—";
+            // A plan's points in the narrow row, "8% · 1,829/2,000 · 14:37"; the hint says them in words.
+            var leftWords = limit.Reached ? null : AgentLimits.LeftWords(limit);
+            var leftShort = limit.Reached || limit.PointsLeft is not { } remaining || limit.WindowPoints is not { } whole
+                ? string.Empty
+                : $" · {AgentLimits.Points(remaining)}/{AgentLimits.Points(whole)}";
             var hint = $"{AgentName(provider)}, the {limit.Window} window: " +
                        (limit.UsedPercent is not null ? $"{percent:0}% used" : limit.Reached ? "the limit is reached" : "no number yet") +
+                       (leftWords is null ? string.Empty : $", {leftWords} left") +
                        (limit.ResetsAt is { } reset ? $", resets {AgentLimits.Time(reset)}" : string.Empty) +
                        $" (as of {AgentLimits.Time(limit.SeenAt)}).{again}";
-            return new LimitRow($"{ShortName(provider)} · {limit.Window}", percent, asking ? "asking…" : used + resets, brush, hint, provider);
+            return new LimitRow($"{ShortName(provider)} · {limit.Window}", percent, asking ? "asking…" : used + leftShort + resets, brush, hint, provider);
         }).ToArray();
     }
 
-    /// <summary>Asks an agent's CLI for its usage now, such as after its account was switched.</summary>
-    public void RefreshLimits(AgentProviderKind provider) => _ = RefreshLimitsAsync(provider);
+    /// <summary>
+    /// Asks an agent's usage now, such as after its account was switched; with <paramref name="tell"/> false (at Link's
+    /// start) only the bars change, not the status line.
+    /// </summary>
+    public void RefreshLimits(AgentProviderKind provider, bool tell = true) => _ = RefreshLimitsAsync(provider, tell);
 
     /// <summary>
     /// A click on an agent's usage: its CLI is asked for the account's windows now, without a model run (Claude Code's
-    /// /usage, Codex's app-server), and every bar shows the answer.
+    /// /usage, a plan's quota endpoint, Codex's app-server), and every bar shows the answer.
     /// </summary>
-    private async Task RefreshLimitsAsync(AgentProviderKind provider)
+    private async Task RefreshLimitsAsync(AgentProviderKind provider, bool tell = true)
     {
         if (!_askingLimits.Add(provider)) return;
         ShowLimitRows();
@@ -163,6 +172,7 @@ public partial class MainWindow
         {
             var limits = await Task.Run(() => agent.ReadLimitsAsync(CancellationToken.None));
             if (limits.Count > 0) _limits.Update(limits);
+            if (!tell) return;
             AgentStatus(limits.Count > 0
                 ? $"{agent.Name}: {_limits.Describe(provider)}"
                 : $"{agent.Name} told no usage: it may be signed out, or work without a subscription");
@@ -267,7 +277,7 @@ public partial class MainWindow
             {
                 Model = model.Value,
                 Effort = agent.EffortsOf(model.Value).Any(effort => effort.Value == setup.Effort) ? setup.Effort : null
-            }, auto), Checked: setup.Model == model.Value)).ToArray();
+            }, auto), Checked: agent.Takes(setup.Model) == model.Value)).ToArray();
         var effortWords = auto ? "Auto" : setup.Effort is { } effortValue ? EffortName(agent, effortValue) : null;
         var label = string.Join(" · ", new[] { setup.Model is { } modelValue ? ModelName(agent, modelValue) : null, effortWords }.OfType<string>());
         panel.ShowSetup(label.Length > 0 ? label : agent.Name, [effortChoices, models]);

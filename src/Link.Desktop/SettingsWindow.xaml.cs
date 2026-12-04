@@ -122,7 +122,7 @@ public partial class SettingsWindow : Window
         CodexHelperBox.IsChecked = current.Agent.CodexHelper;
         var claude = _agents.First(agent => agent.Kind == AgentProviderKind.ClaudeCode);
         var codex = _agents.First(agent => agent.Kind == AgentProviderKind.Codex);
-        ShowChoices(ClaudeModelCombo, claude.Models, current.Agent.ClaudeModel, "Default — Claude Code's own");
+        ShowChoices(ClaudeModelCombo, claude.Models, claude.Takes(current.Agent.ClaudeModel), "Default — Claude Code's own");
         ShowChoices(CodexModelCombo, codex.Models, current.Agent.CodexModel, "Default — Codex's config");
         ShowChoices(ClaudeEffortCombo, claude.Efforts, current.Agent.ClaudeEffort, "Default — Claude Code's own");
         ShowChoices(CodexEffortCombo, codex.Efforts, current.Agent.CodexEffort, "Default — Codex's config");
@@ -187,7 +187,7 @@ public partial class SettingsWindow : Window
     /// <summary>A level's model and effort combos; "Default" leaves either to the agent's own settings.</summary>
     private void ShowLevel(ComboBox model, ComboBox effort, IAgentProvider agent, AgentLevelChoice level, string own)
     {
-        ShowChoices(model, agent.Models, level.Model, $"Default — {own}");
+        ShowChoices(model, agent.Models, agent.Takes(level.Model), $"Default — {own}");
         ShowChoices(effort, agent.Efforts, level.Effort, "Default");
     }
 

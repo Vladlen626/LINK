@@ -12,7 +12,7 @@ namespace Link.Desktop.Services;
 public abstract class CliAgentProvider : IAgentProvider
 {
     private readonly Func<AgentSettings> _settings;
-    private readonly Action<string> _log;
+    protected readonly Action<string> _log;
 
     protected CliAgentProvider(Func<AgentSettings> settings, Action<string> log)
     {
@@ -26,6 +26,9 @@ public abstract class CliAgentProvider : IAgentProvider
     public abstract IReadOnlyList<AgentChoice> Models { get; }
     public virtual AgentCapabilities Capabilities => AgentCapabilities.Usual;
 
+    /// <inheritdoc />
+    public virtual string? Takes(string? model) => model;
+
     public virtual IReadOnlyList<AgentChoice> EffortsOf(string? model) => Efforts;
 
     public virtual (string? Model, string? Effort) OwnSetup => (null, null);
@@ -38,7 +41,7 @@ public abstract class CliAgentProvider : IAgentProvider
     public string? FindExecutable() => AgentExecutables.Find(Kind, _settings().PathFor(Kind));
 
 
-    public async Task<AgentProviderStatus> CheckAsync(AgentSettings setup, CancellationToken cancellationToken)
+    public virtual async Task<AgentProviderStatus> CheckAsync(AgentSettings setup, CancellationToken cancellationToken)
     {
         var executable = AgentExecutables.Find(Kind, setup.PathFor(Kind));
         if (executable is null) return new AgentProviderStatus(null, null, null);
@@ -59,6 +62,8 @@ public abstract class CliAgentProvider : IAgentProvider
     public async Task<AgentResult> RunAsync(AgentTask task, IProgress<AgentEvent> progress, CancellationToken cancellationToken)
     {
         var executable = FindExecutable() ?? throw new InvalidOperationException($"{Name} is not found. Install it or choose its file in Settings.");
+        // Before the clock starts: the thread measures a run's part of a usage window from what is told here.
+        foreach (var agentEvent in await Task.Run(() => BeforeRun(task))) progress.Report(agentEvent);
         var parser = CreateParser(task);
         parser.Meter.Start(StandardInput(task).Length, task.ResumeSessionId is not null);
         var loops = new AgentLoopDetector(!task.PlanOnly);
@@ -235,6 +240,9 @@ public abstract class CliAgentProvider : IAgentProvider
 
     /// <summary>What a new session is told of the helpers the run has (Claude Code's subagents, Codex as a tool); null: none.</summary>
     protected virtual string? HelpersText(AgentTask task) => null;
+
+    /// <summary>What the provider asks outside the run before it starts, such as a plan's usage; told first, as events.</summary>
+    protected virtual IReadOnlyList<AgentEvent> BeforeRun(AgentTask task) => [];
 
     /// <summary>What the provider learns after a run from outside its events, such as Codex's rate limits.</summary>
     protected virtual IReadOnlyList<AgentEvent> AfterRun(AgentResult result) => [];

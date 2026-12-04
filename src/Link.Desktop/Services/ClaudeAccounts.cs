@@ -32,6 +32,15 @@ public static class ClaudeAccounts
     public static IReadOnlyList<string> Names() =>
         Directory.Exists(Root) ? [.. Directory.GetDirectories(Root).Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase)] : [];
 
+    /// <summary>
+    /// The folder Claude Code's own settings live in for an account: an account's own, else <c>CLAUDE_CONFIG_DIR</c> of
+    /// Link's environment, else <c>~/.claude</c>, as Claude Code finds it.
+    /// </summary>
+    public static string ConfigFolder(string? account) =>
+        account is not null ? Path.Combine(Root, account)
+        : Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } own ? own
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
+
     /// <summary>What Claude Code's process gets to run under an account; nothing for the user's own.</summary>
     public static IReadOnlyDictionary<string, string> Variables(string? account) =>
         account is null

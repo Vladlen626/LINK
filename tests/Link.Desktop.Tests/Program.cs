@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -17,6 +18,10 @@ internal static class Program
         // The agent checks start this program again as a fake agent CLI.
         if (args is [AgentTests.FakeFlag, var scenario]) return AgentTests.Fake(scenario);
         Console.OutputEncoding = Encoding.UTF8;
+        // Claude's endpoint is read from the settings.json of its config folder: the checks must not depend on the one of
+        // the machine they run on, which may be another provider's (GLM's).
+        Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", Path.Combine(Path.GetTempPath(), "link-tests-claude"));
+        Directory.CreateDirectory(Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR")!);
         SpeechTextTests.Run();
         PromptDraftTests.Run();
         PromptRequestTests.Run();

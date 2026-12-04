@@ -132,7 +132,7 @@ public sealed class AgentLimits
         return parts.Length == 0 ? string.Empty : "used " + string.Join(", ", parts);
     }
 
-    /// <summary>"5 h 82% (resets 15:45) · week 31% · as of 14:02"; empty when nothing is known.</summary>
+    /// <summary>"5 h 82% (resets 15:45) · week 31% · as of 14:02"; a window that tells its points says what is left of them. Empty when nothing is known.</summary>
     public string Describe(AgentProviderKind provider)
     {
         var windows = For(provider);
@@ -140,10 +140,19 @@ public sealed class AgentLimits
         var parts = windows.Select(limit =>
         {
             var used = limit.Reached ? "limit reached" : limit.UsedPercent is { } percent ? $"{percent:0}%" : "used";
-            return limit.ResetsAt is { } reset ? $"{limit.Window} {used} (resets {Time(reset)})" : $"{limit.Window} {used}";
+            var notes = new List<string>();
+            if (!limit.Reached && LeftWords(limit) is { } words) notes.Add($"{words} left");
+            if (limit.ResetsAt is { } reset) notes.Add($"resets {Time(reset)}");
+            return $"{limit.Window} {used}" + (notes.Count > 0 ? $" ({string.Join(", ", notes)})" : string.Empty);
         });
         return string.Join(" · ", parts) + $" · as of {Time(windows.Max(limit => limit.SeenAt))}";
     }
+
+    /// <summary>What a window has left in the points its plan counts, "1,829 of 2,000 points"; null where none are told.</summary>
+    internal static string? LeftWords(AgentLimit limit) =>
+        limit.PointsLeft is { } left && limit.WindowPoints is { } whole ? $"{Points(left)} of {Points(whole)} points" : null;
+
+    internal static string Points(double points) => Math.Round(points, MidpointRounding.AwayFromZero).ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>A time of today as 15:45, another day's as Mon 15:45.</summary>
     public static string Time(DateTimeOffset at)

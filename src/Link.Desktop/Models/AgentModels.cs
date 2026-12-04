@@ -304,7 +304,8 @@ public sealed record AgentPlanItem(string Text, bool Done, bool Active, string? 
 
 /// <summary>
 /// A usage window of an agent's subscription as the CLI last reported it: "5 h" or "week", how much of it is used and
-/// when it resets. <see cref="Reached"/>: the agent refuses work until then.
+/// when it resets. <see cref="Reached"/>: the agent refuses work until then. A plan that counts points (GLM's) also tells
+/// what is left of the window in them; empty where a provider tells percents only.
 /// </summary>
 public sealed record AgentLimit(
     AgentProviderKind Provider,
@@ -312,7 +313,9 @@ public sealed record AgentLimit(
     double? UsedPercent,
     DateTimeOffset? ResetsAt,
     bool Reached,
-    DateTimeOffset SeenAt);
+    DateTimeOffset SeenAt,
+    double? PointsLeft = null,
+    double? WindowPoints = null);
 
 /// <summary>
 /// How much of a usage window a run used, in percentage points (4 means the window's share went from 10% to 14%): what a

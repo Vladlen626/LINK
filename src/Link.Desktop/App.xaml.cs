@@ -141,6 +141,10 @@ public partial class App : System.Windows.Application
         _remote.Apply();
         // The ChatGPT page loads once Link's window is up, so Link starts as fast as without it.
         Dispatcher.InvokeAsync(() => StartChatPage(chat, paths), DispatcherPriority.ApplicationIdle);
+        // A plan's usage (GLM's) is in no CLI session: its bars open with what the plan tells now. Never for Anthropic's
+        // address: the agents' CLIs do not start with Link.
+        if (ClaudeEndpoint.Of(_settings.Current.Agent.ClaudeAccount) is { Plan: true, Key: not null })
+            Dispatcher.InvokeAsync(() => _mainWindow.RefreshLimits(Models.AgentProviderKind.ClaudeCode, tell: false), DispatcherPriority.ApplicationIdle);
 
         _hotkeys = new GlobalHotkeyService(_mainWindow, Dispatcher);
         _hotkeys.Pressed += OnHotkeyPressed;

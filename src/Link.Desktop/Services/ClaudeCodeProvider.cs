@@ -8,15 +8,24 @@ namespace Link.Desktop.Services;
 /// Claude Code in print mode with stream-json events. A run is in <c>acceptEdits</c> (a command not allowed by the
 /// project's rules is asked of the user while it works when the task can ask, else refused and listed in the result),
 /// or in <c>auto</c> on Auto, where Claude Code's own check stops
-/// risky actions. A No-stop task runs in <c>bypassPermissions</c>. No run is read only: <c>plan</c>
-/// and <c>dontAsk</c> are never used.
+/// risky actions. On another provider's address (GLM's plan, say) Auto is <c>bypassPermissions</c>: there is no
+/// classifier there, and Link's guard still checks every tool call. A No-stop task runs in <c>bypassPermissions</c>.
+/// No run is read only: <c>plan</c> and <c>dontAsk</c> are never used.
 /// </summary>
 public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Action<string> log)
     : CliAgentProvider(settings, log)
 {
     public override AgentProviderKind Kind => AgentProviderKind.ClaudeCode;
     public override string Name => "Claude Code";
-    public override AgentCapabilities Capabilities => new(true, true, true, "Anthropic");
+
+    /// <summary>
+    /// Where the code goes: Anthropic, or the host of another provider's address the user's Claude Code settings name
+    /// (<see cref="Endpoint"/>). The subscription stays true there: GLM's plan has usage windows of its own.
+    /// </summary>
+    public override AgentCapabilities Capabilities => new(true, true, true, Endpoint.Custom ? Endpoint.Host! : "Anthropic");
+
+    /// <summary>What the settings file Claude Code runs under says: another provider's address, its key and its models.</summary>
+    private ClaudeEndpoint Endpoint => ClaudeEndpoint.Of(Settings.ClaudeAccount);
 
     // Claude Code's --effort levels; max is the highest. Ultracode is no effort but a setting that runs whole subagent
     // workflows; Link's runs have only its two helpers (Helpers).
@@ -26,7 +35,7 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
     // Families first: Claude Code takes its newest model of the family, so a new release needs no new Link; the run
     // shows the model it got, and the task tells when that changes (see Families). Full names pin a version; Haiku 5.5
     // only so, while Claude Code 2.1.286 still takes Haiku 4.5 for haiku.
-    public override IReadOnlyList<AgentChoice> Models =>
+    private static readonly AgentChoice[] AnthropicModels =
     [
         new("opus", "Opus · latest"),
         new("sonnet", "Sonnet · latest"),
@@ -38,8 +47,45 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
         new("claude-haiku-5-5", "Haiku 5.5")
     ];
 
+    /// <summary>
+    /// On another provider's address: the families its settings map, each model once by the first family of it, the
+    /// family's alias the value and the model the label ("glm-5.4 (Opus family)"); a family it does not map is left out.
+    /// Else the models of Anthropic.
+    /// </summary>
+    public override IReadOnlyList<AgentChoice> Models =>
+        Endpoint.Custom && Endpoint.Families.Count > 0 ? MappedModels(Endpoint.Families) : AnthropicModels;
+
+    /// <summary>
+    /// The families a settings file maps, each model once, in the families' order: the value is the first family's alias,
+    /// which Claude Code resolves to that model; the label names the model without its window note ("[1m]").
+    /// </summary>
+    internal static IReadOnlyList<AgentChoice> MappedModels(IReadOnlyDictionary<string, string> families) =>
+        Families.Where(families.ContainsKey)
+            .GroupBy(family => families[family], StringComparer.OrdinalIgnoreCase)
+            .Select(group => new AgentChoice(group.First(), $"{group.Key.Split('[', 2)[0]} ({Label(group.First())} family)"))
+            .ToArray();
+
+    private static string Label(string family) => family switch
+    {
+        "opus" => "Opus",
+        "sonnet" => "Sonnet",
+        "haiku" => "Haiku",
+        _ => "Fable"
+    };
+
     /// <summary>The families Claude Code resolves to its newest model, by the alias it takes.</summary>
     public static readonly IReadOnlyList<string> Families = ["opus", "sonnet", "haiku", "fable"];
+
+    /// <summary>
+    /// The model the CLI is given: on another provider's address a full Claude name (claude-opus-5-5) becomes its family's
+    /// alias (opus), which the address maps to its own model; everything else stays as it is.
+    /// </summary>
+    public override string? Takes(string? model) =>
+        Endpoint.Custom && FamilyOf(model ?? string.Empty) is { } family && Endpoint.Families.ContainsKey(family) ? family : model;
+
+    /// <summary>The family a model's name belongs to: "claude-opus-5-5" is opus; null for anything else.</summary>
+    internal static string? FamilyOf(string model) =>
+        Families.FirstOrDefault(family => model.StartsWith("claude-" + family, StringComparison.OrdinalIgnoreCase));
 
     protected override IReadOnlyList<string> SignInCheck => ["auth", "status"];
 
@@ -49,7 +95,9 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
         var arguments = new List<string>
         {
             "-p", "--output-format", "stream-json", "--verbose",
-            "--permission-mode", task.NoStop ? "bypassPermissions" : task.AutoApprove ? "auto" : "acceptEdits",
+            // Auto on another provider's address has no classifier to check a risky action: the run skips Claude Code's
+            // own asking there, and Link's guard still checks every tool call.
+            "--permission-mode", task.NoStop ? "bypassPermissions" : task.AutoApprove ? Endpoint.Custom ? "bypassPermissions" : "auto" : "acceptEdits",
             // The user's own setup (~/.claude's CLAUDE.md, rules, skills, hooks and settings) is their personal harness, not
             // the task's: another language, another project's skills, hooks that wait for a dialog a run lacks. Another
             // account of Link's has none of it, so every run gets the same harness. The workspace's own still loads.
@@ -58,7 +106,7 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
         // The rules a script holds: Claude Code asks Link's guard before each tool, and the guard refuses what breaks one.
         if (GuardSettings() is { } guard) arguments.AddRange(["--settings", guard]);
         if (task.MaxTurns is { } turns) arguments.AddRange(["--max-turns", turns.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
-        if (task.Model is { } model) arguments.AddRange(["--model", model]);
+        if (task.Model is { } model) arguments.AddRange(["--model", Takes(model)!]);
         if (task.Effort is { } effort) arguments.AddRange(["--effort", effort]);
         // No AskUserQuestion: a run has no dialog to answer it, so a question ends the answer as a link-ask block, which the
         // Task tab shows as a choice. Subagents are the agent's own choice.
@@ -120,6 +168,7 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
     private string? HelperAgents(bool mechanic, bool scout)
     {
         var agents = new JsonObject();
+        var light = Takes(Settings.ClaudeLight.Model) ?? "haiku";
         if (mechanic)
         {
             agents["mechanic"] = new JsonObject
@@ -128,7 +177,7 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
                                   "docs and comments. Give it the files, the change and the check; it answers in a few lines.",
                 ["prompt"] = MechanicPrompt,
                 ["tools"] = new JsonArray("Read", "Edit", "Write", "Glob", "Grep", "Bash", "PowerShell"),
-                ["model"] = Settings.ClaudeLight.Model ?? "haiku"
+                ["model"] = light
             };
         }
 
@@ -141,7 +190,7 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
                                   "Give it the question and what you know already; it changes nothing.",
                 ["prompt"] = ScoutPrompt,
                 ["tools"] = new JsonArray("Bash", "Read", "Grep", "Glob"),
-                ["model"] = Settings.ClaudeLight.Model ?? "haiku"
+                ["model"] = light
             };
         }
 
@@ -519,12 +568,13 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
     /// </summary>
     public override IReadOnlyDictionary<string, string> EnvironmentVariables(AgentTask task)
     {
-        var variables = new Dictionary<string, string>(AccountVariables(Settings))
-        {
-            // Claude Code gives models newer than 4.7 no task list unless asked (2.1.286), and Link's plan, its steps'
-            // checks and the final check all read that list: without it no run of Opus 5.5 ever showed a plan.
-            ["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
-        };
+        // The env of the settings file goes first: a run loads no user settings (--setting-sources), so the address,
+        // the key and the models reach Claude Code only from here. The account's folder and Link's own values win over it.
+        var variables = new Dictionary<string, string>(Endpoint.Variables, StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, value) in AccountVariables(Settings)) variables[name] = value;
+        // Claude Code gives models newer than 4.7 no task list unless asked (2.1.286), and Link's plan, its steps' checks
+        // and the final check all read that list: without it no run of Opus 5.5 ever showed a plan.
+        variables["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1";
         if (task.ContextBudget is { } budget and > 0)
         {
             variables["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = budget.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -542,14 +592,29 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
 
     protected override IReadOnlyDictionary<string, string> AccountVariables(AgentSettings setup) => ClaudeAccounts.Variables(setup.ClaudeAccount);
 
+    /// <summary>
+    /// On another provider's address the key of the settings file is the sign-in, which <c>auth status</c> knows nothing
+    /// of: the line names the address, and says signed in when the file has a key.
+    /// </summary>
+    public override async Task<AgentProviderStatus> CheckAsync(AgentSettings setup, CancellationToken cancellationToken)
+    {
+        var status = await base.CheckAsync(setup, cancellationToken);
+        return status.Installed && ClaudeEndpoint.Of(setup.ClaudeAccount) is { Custom: true, Name: { } name } endpoint
+            ? status with { SignedIn = endpoint.Key is not null, Account = name }
+            : status;
+    }
+
     public override AgentEventParser CreateParser(AgentTask task) => new ClaudeEventParser(plan: task.Plan);
 
     /// <summary>
-    /// Claude Code's own <c>/usage</c>, which print mode runs without the model: its lines "Current session: 23% used ·
-    /// resets Oct 4, 3pm (Europe/Moscow)" give the windows. Run in the temp folder, so that no project is touched.
+    /// The usage windows as they stand now, without a model run. A plan's (GLM's Coding Plan) is asked of its own quota
+    /// endpoint with the settings file's key, which Claude Code does not know. Else Claude Code's own <c>/usage</c>, which
+    /// print mode runs without the model: its lines "Current session: 23% used · resets Oct 4, 3pm (Europe/Moscow)" give
+    /// the windows. Run in the temp folder, so that no project is touched.
     /// </summary>
     public override async Task<IReadOnlyList<AgentLimit>> ReadLimitsAsync(CancellationToken cancellationToken)
     {
+        if (PlanEndpoint() is { } plan) return Quota(plan, cancellationToken);
         if (FindExecutable() is not { } executable) return [];
         var output = new System.Text.StringBuilder();
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -558,6 +623,101 @@ public sealed partial class ClaudeCodeProvider(Func<AgentSettings> settings, Act
             new AgentCommand(executable, ["-p", "/usage"], Path.GetTempPath(), string.Empty) { EnvironmentVariables = AccountVariables(Settings) },
             line => output.AppendLine(line), null, wait.Token);
         return UsageLimits(output.ToString(), DateTimeOffset.Now);
+    }
+
+    /// <summary>The endpoint while it is a plan's that has a key to ask with; else null.</summary>
+    private ClaudeEndpoint? PlanEndpoint() => Endpoint is { Plan: true, Key: not null } endpoint ? endpoint : null;
+
+    /// <summary>
+    /// A plan's usage is in no event of Claude Code's: it is asked before a run, so that the thread measures a run's part
+    /// of a window from it, and after it, as Codex's own is read from its session log.
+    /// </summary>
+    protected override IReadOnlyList<AgentEvent> BeforeRun(AgentTask task) => PlanUsage();
+
+    protected override IReadOnlyList<AgentEvent> AfterRun(AgentResult result) => PlanUsage();
+
+    private IReadOnlyList<AgentEvent> PlanUsage() =>
+        PlanEndpoint() is { } plan && Quota(plan, CancellationToken.None) is { Count: > 0 } quota
+            ? [new AgentEvent(AgentEventKind.Limit, "Usage reported") { Limits = quota }]
+            : [];
+
+    private static readonly System.Net.Http.HttpClient QuotaClient = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    /// <summary>
+    /// A plan's windows from its quota endpoint, one request with the settings file's key: the 5-hour window and the week,
+    /// in the plan's points. None when the endpoint is not reached or does not answer as a plan does; then one line goes
+    /// to link.log, never with the key.
+    /// </summary>
+    internal IReadOnlyList<AgentLimit> Quota(ClaudeEndpoint plan, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, new Uri(new Uri(plan.Address!), "/api/monitor/usage/quota/limit"));
+            // The key alone, without Bearer: so the endpoint takes it.
+            request.Headers.TryAddWithoutValidation("Authorization", plan.Key);
+            using var answer = QuotaClient.Send(request, cancellationToken);
+            if (!answer.IsSuccessStatusCode)
+            {
+                _log($"[Agent] Claude Code: the plan's quota was not told (HTTP {(int)answer.StatusCode}).");
+                return [];
+            }
+
+            using var text = new StreamReader(answer.Content.ReadAsStream(cancellationToken));
+            var limits = PlanLimits(text.ReadToEnd(), DateTimeOffset.Now);
+            if (limits.Count == 0) _log("[Agent] Claude Code: the plan's quota endpoint did not answer as a plan does.");
+            return limits;
+        }
+        catch (Exception exception) when (exception is System.Net.Http.HttpRequestException or TaskCanceledException or IOException)
+        {
+            // Its type only: an answer's own words may name the key it was sent with.
+            _log($"[Agent] Claude Code: the plan's quota was not told ({exception.GetType().Name}).");
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The windows of a plan's quota answer (Z.ai's <c>usage/quota/limit</c>): <c>unit</c> 3 with <c>number</c> 5 is the
+    /// 5-hour window, <c>unit</c> 6 with <c>number</c> 1 the week. The plan counts points, so the share used is the points
+    /// used of the window's whole, finer than the answer's whole-number <c>percentage</c>. A limit of another kind is skipped.
+    /// </summary>
+    internal static IReadOnlyList<AgentLimit> PlanLimits(string json, DateTimeOffset now)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("data", out var data) ||
+                data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("limits", out var limits) || limits.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+
+            var windows = new List<AgentLimit>();
+            foreach (var limit in limits.EnumerateArray())
+            {
+                if (limit.ValueKind != JsonValueKind.Object) continue;
+                var window = (Points(limit, "unit"), Points(limit, "number")) switch
+                {
+                    (3, 5) => "5 h",
+                    (6, 1) => "week",
+                    _ => null
+                };
+                if (window is null) continue;
+                var (whole, used, left) = (Points(limit, "usage"), Points(limit, "currentValue"), Points(limit, "remaining"));
+                var percent = used is { } spent && whole is > 0 ? Math.Round(spent / whole.Value * 100, 1, MidpointRounding.AwayFromZero)
+                    : AgentLimits.Percent(limit, "percentage");
+                windows.Add(new AgentLimit(AgentProviderKind.ClaudeCode, window, percent, AgentLimits.UnixTime(limit, "nextResetTime"),
+                    percent >= 100 || left <= 0, now, left, whole));
+            }
+
+            return windows;
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
+        {
+            return [];
+        }
+
+        static double? Points(JsonElement limit, string name) =>
+            limit.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) ? number : null;
     }
 
     /// <summary>The windows of <c>/usage</c>'s text: the session as "5 h", the week, and a week of one model.</summary>
